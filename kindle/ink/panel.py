@@ -419,13 +419,21 @@ def _older(chat, items):
 
 
 def send(session, text):
-    """Send a message into the chat. Interactive CLI chats running in tmux receive the text as local
-    terminal input (no peer label); other chats fall back to Anthropic's sessions API, bringing a stopped
-    folder chat back first."""
+    """Send a message into the chat. Interactive CLI chats running in tmux, and background chats (through a
+    terminal attached to them, tmux_chat.attach), receive the text as local terminal input (no peer label);
+    other chats fall back to Anthropic's sessions API, bringing a stopped folder chat back first."""
     pane = tmux_chat.find_pane(session)
     if pane:
         tmux_chat.send_to_pane(pane, text)
         return
+    try:
+        # A chat running in the background (most of them): a terminal attached to it, so no second Claude.
+        pane = tmux_chat.attach(session)
+        if pane:
+            tmux_chat.send_to_pane(pane, text)
+            return
+    except (RuntimeError, subprocess.CalledProcessError):
+        pass
     try:
         pane = tmux_chat.resume(session)
         if pane:

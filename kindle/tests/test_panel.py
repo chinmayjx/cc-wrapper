@@ -224,6 +224,7 @@ class SendTest(unittest.TestCase):
         response = mock.MagicMock()
         response.__enter__.return_value.read.return_value = b"{}"
         with mock.patch.object(ink.tmux_chat, "find_pane", return_value=None), \
+                mock.patch.object(ink.tmux_chat, "attach", return_value=None), \
                 mock.patch.object(ink.tmux_chat, "resume", return_value=None), \
                 mock.patch.object(ink.claude, "lookup", return_value=None), \
                 mock.patch.object(Path, "read_text", side_effect=[credentials, account]), \
@@ -235,6 +236,18 @@ class SendTest(unittest.TestCase):
         event = json.loads(request.data)["events"][0]
         self.assertEqual(event["message"]["content"], "Hello from Kindle")
         self.assertNotIn("client_platform", event)
+
+    def test_send_to_background_chat_goes_through_an_attached_terminal(self):
+        with mock.patch.object(ink.tmux_chat, "find_pane", return_value=None), \
+                mock.patch.object(ink.tmux_chat, "attach", return_value="%9") as attach, \
+                mock.patch.object(ink.tmux_chat, "resume") as resume, \
+                mock.patch.object(ink.tmux_chat, "send_to_pane") as send_pane, \
+                mock.patch.object(ink.claude, "api") as api:
+            ink.send("session_Test", "From the Kindle")
+        attach.assert_called_once_with("session_Test")
+        send_pane.assert_called_once_with("%9", "From the Kindle")
+        resume.assert_not_called()
+        api.assert_not_called()
 
     def test_send_uses_live_tmux_pane_without_calling_api(self):
         with mock.patch.object(ink.tmux_chat, "find_pane", return_value="%7"), \

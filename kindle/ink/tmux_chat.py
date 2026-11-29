@@ -238,3 +238,52 @@ def resume(session):
         return None
     started = _launch_and_wait(info["cwd"], ["--resume", info["uuid"], "--remote-control"])
     return started["pane"] if started.get("session") == session else None
+
+
+# ---- Chats already running in the background ------------------------------------------------------------
+
+def _background_uuid(session):
+    """The local session id of a running background chat (claude --bg, or a folder's remote-control server's)
+    serving `session`, from Claude Code's session registry; None if there's none."""
+    sessions_dir = config.CLAUDE_DIR / "sessions"
+    if not sessions_dir.is_dir():
+        return None
+    for path in sessions_dir.glob("*.json"):
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if data.get("bridgeSessionId") == session and _alive(data.get("pid"), data.get("procStart")):
+            return data.get("sessionId")
+    return None
+
+
+def attach(session, timeout=20):
+    """A tmux pane with `claude attach` on the background chat serving `session`: the terminal view of the same
+    running Claude (as the phone and claude.ai are other views of it), so what's typed there arrives as the user's
+    own input, without starting a second Claude. Made once and reused; None if the chat isn't running here."""
+    local = _background_uuid(session)
+    if not local:
+        return None
+    name = "ink-attach-" + local[:8]
+    existing = _tmux("list-panes", "-t", "=" + name + ":", "-F", "#{pane_id} #{pane_dead}").stdout.decode().split()
+    if len(existing) >= 2 and existing[1] == "0":
+        return existing[0]
+    _tmux("kill-session", "-t", "=" + name)
+    # By its short id (the first 8 characters): `claude attach` doesn't take the full one.
+    _tmux("new-session", "-d", "-s", name, "-x", "160", "-y", "45", _claude_bin(), "attach", local[:8], check=True)
+    pane = _tmux("list-panes", "-t", "=" + name + ":", "-F", "#{pane_id}").stdout.decode().strip()
+    # Ready once the attached view has drawn its prompt (the screen stops changing).
+    end, last, steady = time.monotonic() + timeout, None, 0
+    while time.monotonic() < end:
+        if not _pane_alive(pane):
+            out = _tmux("capture-pane", "-p", "-J", "-t", pane).stdout.decode(errors="replace").strip()
+            _tmux("kill-session", "-t", "=" + name)
+            raise RuntimeError("claude attach exited: " + (out.splitlines()[-1] if out else "no output"))
+        screen = _tmux("capture-pane", "-p", "-t", pane).stdout
+        steady = steady + 1 if screen and screen == last else 0
+        last = screen
+        if steady >= 3:
+            return pane
+        time.sleep(0.4)
+    return pane

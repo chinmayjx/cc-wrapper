@@ -55,7 +55,7 @@ SESSION_ID = re.compile(r"session_[A-Za-z0-9]+")
 KEEP = 400  # messages kept per chat; the Kindle never pages back further than this
 OPENING = 40  # messages sent when a chat opens, and per "Earlier messages" tap
 OVERLAP = 50  # events re-read each look: one stored late (sent mid-compaction) lands behind the cursor
-CSS_VERSION = "33"
+CSS_VERSION = "34"
 
 
 class Denied(Exception):

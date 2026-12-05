@@ -21,6 +21,7 @@
   // In the empty reply box: which chat this is (so a message doesn't go to the wrong one), and its model line.
   var hint = document.getElementById('hint');
   var art = '', artLast = 'home', artH = 0, artStep = 0, artEnd = 0;
+  var artShown = ''; // the view whose content is in the hub: only its scrolling is remembered
   var BAR = 42; // the hub's top bar with its border
   var h = 0, step = 0, end = 0;
   var last = -1, status = '', sending = false, timer = null;
@@ -84,12 +85,22 @@
   function remember() {
     try { if (art) localStorage.setItem('art', art); else localStorage.removeItem('art'); } catch (e) {}
   }
+  // Where you were in each artifact (and the list), so closing the hub and opening it again, or a reload, keeps
+  // your place.
+  function artPos(view, top) {
+    try {
+      if (top === undefined) return parseInt(localStorage.getItem('artpos:' + view), 10) || 0;
+      localStorage.setItem('artpos:' + view, String(top));
+    } catch (e) {}
+    return 0;
+  }
   function title(t) {
     arttitle.innerHTML = '';
     arttitle.appendChild(document.createTextNode(t));
   }
   function showArt(view) {
     art = artLast = view;
+    artShown = '';
     remember();
     title(view === 'home' ? 'Artifacts' : '');
     split.className = view === 'home' ? 'split home' : 'split'; // the list has only × (Back would just hide)
@@ -113,6 +124,10 @@
         artflow.innerHTML = '<div class="msg doc">' + d.html + '</div>';
       }
       layout(false);
+      if (code === 200) {
+        artpage.scrollTop = Math.min(artPos(view), artEnd);
+        artShown = view;
+      }
     });
   }
   function artRow(a) {
@@ -131,6 +146,8 @@
     return r;
   }
   function hideArt() {
+    if (artShown) artPos(artShown, artpage.scrollTop);
+    artShown = '';
     art = '';
     remember();
     split.style.display = 'none';
@@ -347,7 +364,10 @@
   document.addEventListener('click', touch, true);
   document.addEventListener('keydown', touch, true);
   page.addEventListener('scroll', function () { touched = new Date().getTime(); });
-  artpage.addEventListener('scroll', function () { touched = new Date().getTime(); });
+  artpage.addEventListener('scroll', function () {
+    touched = new Date().getTime();
+    if (artShown && artShown === art) artPos(artShown, artpage.scrollTop);
+  });
 
   sendb.onclick = function () {
     var t = text.value.replace(/^\s+|\s+$/g, '');

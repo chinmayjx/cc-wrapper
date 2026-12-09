@@ -4,9 +4,11 @@
 html[data-ccm-app] { -webkit-tap-highlight-color: transparent; }
 
 /* Narrow screens: the transcript keeps desktop-sized gutters (24-40px a side), leaving ~270px for text
-   on a 360px phone. Trim them to 10px. */
+   on a 360px phone. Trim them to 10px, as the composer has. The transcript's column is a .mx-auto with
+   .epitaxy-overlay-column-shift inside the chat panel (since Dec 2026; before, .epitaxy-transcript-column). */
 @media (max-width: 600px) {
   html[data-ccm-app] .tiles-shell { padding-inline-start: 0 !important; }
+  html[data-ccm-app] .epitaxy-chat-panel .mx-auto.epitaxy-overlay-column-shift,
   html[data-ccm-app] .epitaxy-transcript-column,
   html[data-ccm-app] .mx-auto:has(> .group\/approval-dock) {
     --chat-gutter: 10px !important;

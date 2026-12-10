@@ -46,6 +46,15 @@ public class MainActivity extends BridgeActivity implements SettingsTray.Host {
             if (tray != null) tray.back();
         }
     };
+    // Antigravity, in a view of its own over claude.ai (SiteView): Back hides it, keeping it alive.
+    private final SiteView site = new SiteView(this);
+    private final OnBackPressedCallback closeSite = new OnBackPressedCallback(false) {
+        @Override
+        public void handleOnBackPressed() {
+            site.hide();
+            setEnabled(false);
+        }
+    };
     private android.view.View handle; // the pill at the top that shows and hides the overlay
 
     private String script;
@@ -73,6 +82,7 @@ public class MainActivity extends BridgeActivity implements SettingsTray.Host {
         openSessionLink(getIntent());
         addTray();
         getOnBackPressedDispatcher().addCallback(this, closeTray);
+        getOnBackPressedDispatcher().addCallback(this, closeSite);
 
         // Session notifications (when this build has Firebase values): show them (asks once on Android 13+) and
         // keep the push server's copy of our token fresh.
@@ -110,9 +120,23 @@ public class MainActivity extends BridgeActivity implements SettingsTray.Host {
      * itself in sync: nothing to do if that session is already showing; another session is switched to with
      * client-side routing, like claude.ai's own sidebar. Only a cold start loads the URL.
      */
+    /** Antigravity's page, in its own view over claude.ai. */
+    void openSite(String url) {
+        site.open(url);
+        closeSite.setEnabled(true);
+    }
+
     private void openSessionLink(Intent intent) {
+        Uri data = intent == null ? null : intent.getData();
+        if (SiteView.handles(data)) {
+            openSite(data.toString());
+            return;
+        }
         String url = LinkRouter.sessionUrl(intent);
-        if (url != null) onOpenChat(url);
+        if (url != null) {
+            if (site.visible()) { site.hide(); closeSite.setEnabled(false); }
+            onOpenChat(url);
+        }
     }
 
     /** A claude.ai link that asked for a new window: a chat switches in place, any other page loads here (Back returns). */
@@ -148,8 +172,21 @@ public class MainActivity extends BridgeActivity implements SettingsTray.Host {
      * clears), which showed "Can't reach claude.ai" until Retry. Only real network failures do that now.
      */
     private static class OfflineOnlyWhenOffline extends BridgeWebViewClient {
+        private final Bridge bridge;
+
         OfflineOnlyWhenOffline(Bridge bridge) {
             super(bridge);
+            this.bridge = bridge;
+        }
+
+        /** An Antigravity link followed in claude.ai: its own view, not the system (which hands it to the browser). */
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            if (SiteView.handles(request.getUrl()) && bridge.getActivity() instanceof MainActivity) {
+                ((MainActivity) bridge.getActivity()).openSite(request.getUrl().toString());
+                return true;
+            }
+            return super.shouldOverrideUrlLoading(view, request);
         }
 
         @Override

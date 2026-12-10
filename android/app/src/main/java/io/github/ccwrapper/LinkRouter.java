@@ -15,7 +15,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
 /**
- * The app's small native bridge for inject.js, and the parsing of "<scheme>://session/<id>" links that open a
+ * The app's small native bridge for inject.js, and the parsing of chat links ("<scheme>://session/<id>", https://claude.ai/code/session_…) that open a
  * Claude Code session in the app (from a notification tap or any other app).
  *
  * Links to other sites need nothing here: hosts outside capacitor.config.ts' allowNavigation open through a
@@ -129,10 +129,14 @@ public class LinkRouter extends Plugin {
         }
     }
 
-    /** "<scheme>://session/<claude.ai session id>", e.g. from a notification tap, as the claude.ai URL to load. */
+    /** A chat link as the claude.ai URL to load: "<scheme>://session/<id>" (a notification tap) or the chat's own https://claude.ai/code/session_… */
     static String sessionUrl(Intent intent) {
         Uri data = intent == null ? null : intent.getData();
-        if (data == null || !BuildConfig.LINK_SCHEME.equals(data.getScheme()) || !"session".equals(data.getHost())) return null;
+        if (data == null) return null;
+        boolean own = BuildConfig.LINK_SCHEME.equals(data.getScheme()) && "session".equals(data.getHost());
+        boolean web = "https".equals(data.getScheme()) && "claude.ai".equals(data.getHost())
+            && data.getPath() != null && data.getPath().startsWith("/code/session_");
+        if (!own && !web) return null;
         String id = data.getLastPathSegment();
         if (id == null || !id.matches("session_[A-Za-z0-9]+")) return null;
         return "https://claude.ai/code/" + id;

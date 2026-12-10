@@ -31,6 +31,23 @@
                 <data android:scheme="${linkScheme}" android:host="session" />
             </intent-filter>
 
+            <!-- Claude Code chats' own links. Not verified (the Claude app holds claude.ai): to have them open here,
+                 add claude.ai under this app's "Open by default" in Android's settings. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="claude.ai" android:pathPrefix="/code/session_" />
+            </intent-filter>
+
+            <!-- Antigravity's remote-control links, opened in a view of their own (SiteView) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="antigravity.google.com" android:pathPrefix="/r/" />
+            </intent-filter>
+
         </activity>
 
         <service

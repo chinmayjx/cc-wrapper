@@ -4,20 +4,23 @@
 //
 //   [providers.opencode]
 //   label = "OpenCode"
-//   command = "/path/to/node /path/to/otto-provider.mjs --link https://<where your OpenCode is reached>"
+//   command = "/path/to/node /path/to/otto-provider.mjs --link https://<where your OpenChamber is reached>"
 //
 //   list [--since MS]               {sessions: [{id, title, cwd, lastActive, state, url, wake}]}, newest first
-//   open <id>                       {url}: the server started if it isn't running, then the session's link
+//   open <id>                       {url}: OpenCode and OpenChamber started if they aren't running, then the session's link
 //   send <id>          (text)       {how, detail}: the text as a new message in that session
 //   start --cwd DIR [--name N] (text)  {id, name, cwd, detail}: a new session there, with the text as its first message
 //
-// One OpenCode server serves every folder (each call names its directory). It isn't kept running: open, send and start
-// start it when it isn't (`opencode serve` on 127.0.0.1, detached), and list reads OpenCode's own database, so it works
-// with the server down. A session's link is the web app's (`<link>/<folder, base64url>/session/<id>`), at --link: where
-// your browser reaches this server (e.g. through `otto expose`); without --link, its local address.
+// For OpenCode v2. Its sessions are served by one background service per user (`opencode service`), which keeps its
+// address and password in its own files; this talks to it through `opencode api`, which finds it, signs in, and starts
+// it when it isn't running. They open in OpenChamber (a web app for OpenCode that works on a phone), which uses the same
+// service: a session's link is `<link>/?session=<id>`, at --link (where your browser reaches OpenChamber, e.g. through
+// `otto expose`). Nothing is kept running: list reads OpenCode's own database, so it works with everything down, and
+// open, send and start bring up what they need.
 //
-// Options: --link URL, --port 4096 (the server's), --opencode PATH (the binary; else found on PATH and the usual places).
-import { spawn } from 'node:child_process';
+// Options: --link URL, --port 3000 (OpenChamber's), --opencode PATH and --openchamber PATH (the binaries; else found on
+// PATH and the usual places).
+import { spawn, spawnSync } from 'node:child_process';
 process.removeAllListeners('warning'); // node:sqlite's "experimental" note would end up in Otto's errors
 import fs from 'node:fs';
 import os from 'node:os';
@@ -31,82 +34,106 @@ const opt = (name, fallback = null) => {
   args.splice(i, 2);
   return v;
 };
-const PORT = Number(opt('port', '4096'));
-const LOCAL = `http://127.0.0.1:${PORT}`;
-const LINK = (opt('link') || LOCAL).replace(/\/+$/, '');
-const BIN = opt('opencode') || findOpencode();
+const home = os.homedir();
+const PORT = Number(opt('port', '3000'));
+const CHAMBER = `http://127.0.0.1:${PORT}`;
+const LINK = (opt('link') || CHAMBER).replace(/\/+$/, '');
+const OPENCODE = opt('opencode') || find('opencode');
+const OPENCHAMBER = opt('openchamber') || find('openchamber');
 const SINCE = Number(opt('since', '0'));
 const CWD = opt('cwd');
 const NAME = opt('name');
-const DB = path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'), 'opencode/opencode.db');
-const LOG = path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local/state'), 'otto-opencode-server.log');
+const DATA = path.join(process.env.XDG_DATA_HOME || path.join(home, '.local/share'), 'opencode');
+const STATE = path.join(process.env.XDG_STATE_HOME || path.join(home, '.local/state'), 'opencode');
+const LOG = path.join(process.env.XDG_STATE_HOME || path.join(home, '.local/state'), 'otto-openchamber.log');
+// What they run with: the folder of each binary first, so OpenChamber finds this OpenCode (and node).
+const PATH = [...new Set([path.dirname(OPENCODE), path.dirname(OPENCHAMBER), path.dirname(process.execPath)])].join(':')
+  + `:${process.env.PATH || '/usr/local/bin:/usr/bin:/bin'}`;
 
-function findOpencode() {
-  const home = os.homedir();
-  const dirs = [...(process.env.PATH || '').split(':'), path.join(home, '.opencode/bin'), path.join(home, '.local/bin'),
-    path.join(home, '.local/node22/bin'), path.dirname(process.execPath), '/usr/local/bin', '/opt/homebrew/bin'];
+function find(name) {
+  const dirs = [path.join(home, '.opencode/bin'), ...(process.env.PATH || '').split(':'), path.join(home, '.local/bin'),
+    path.dirname(process.execPath), path.join(home, '.local/node22/bin'), '/usr/local/bin', '/opt/homebrew/bin'];
   for (const d of dirs) {
-    const f = path.join(d, 'opencode');
+    const f = path.join(d, name);
     try { fs.accessSync(f, fs.constants.X_OK); return f; } catch {}
   }
-  return 'opencode';
+  return name;
 }
 
-const b64url = s => Buffer.from(s, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-const link = (dir, id) => `${LINK}/${b64url(dir)}/session/${id}`;
+const link = id => `${LINK}/?session=${encodeURIComponent(id)}`;
 
-async function up() {
-  try { return (await fetch(`${LOCAL}/global/health`, { signal: AbortSignal.timeout(1500) })).ok; } catch { return false; }
+/** OpenCode's background service is running (its own record of itself, and that process alive). */
+function serviceUp() {
+  try {
+    const { pid } = JSON.parse(fs.readFileSync(path.join(STATE, 'service.json'), 'utf8'));
+    process.kill(pid, 0);
+    return true;
+  } catch { return false; }
 }
 
-/** The server, started if it isn't running; waits until it answers. */
-async function ensureServer() {
-  if (await up()) return;
+async function chamberUp() {
+  try { return (await fetch(`${CHAMBER}/health`, { signal: AbortSignal.timeout(1500) })).ok; } catch { return false; }
+}
+
+// Under systemd (otto-device is a service), what this starts is in the service's cgroup and dies when Otto restarts: on
+// Linux with a user manager, it goes under the user's own instead.
+const runtime = process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid?.()}`;
+const systemdRun = process.platform === 'linux' && fs.existsSync(`${runtime}/bus`)
+  && ['/usr/bin/systemd-run', '/bin/systemd-run'].find(f => fs.existsSync(f));
+const env = { ...process.env, PATH, XDG_RUNTIME_DIR: runtime };
+
+/** OpenCode's service, started if it isn't running. `service start` leaves it running and returns: in a scope of its own. */
+function ensureService() {
+  if (serviceUp()) return;
+  const [cmd, ...argv] = systemdRun
+    ? [systemdRun, '--user', '--scope', '--quiet', '--collect', `--unit=opencode-service-${Date.now()}`, OPENCODE, 'service', 'start']
+    : [OPENCODE, 'service', 'start'];
+  const r = spawnSync(cmd, argv, { cwd: home, env, encoding: 'utf8', timeout: 60_000, stdio: ['ignore', 'pipe', 'pipe'] });
+  if (!serviceUp()) throw new Error(`OpenCode's service didn't start: ${(r.stderr || r.stdout || r.error?.message || '').trim().split('\n').pop()}`);
+}
+
+/** OpenChamber, started if it isn't running (in the foreground of a unit of its own); waits until it answers. */
+async function ensureChamber() {
+  if (await chamberUp()) return;
   fs.mkdirSync(path.dirname(LOG), { recursive: true });
   const log = fs.openSync(LOG, 'a');
-  const serve = [BIN, 'serve', '--port', String(PORT), '--hostname', '127.0.0.1'];
-  const PATH = `${path.dirname(BIN)}:${path.dirname(process.execPath)}:${process.env.PATH || ''}`;
-  // Under systemd (otto-device is a service), a child is in the service's cgroup and dies when Otto restarts: on Linux
-  // with a user manager, it runs as a unit of the user's own instead. Else in a session of its own, detached.
-  const runtime = process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid?.()}`;
-  const systemdRun = process.platform === 'linux' && fs.existsSync(`${runtime}/bus`)
-    && ['/usr/bin/systemd-run', '/bin/systemd-run'].find(f => fs.existsSync(f));
+  const serve = [OPENCHAMBER, 'serve', '--port', String(PORT), '--foreground'];
   const [cmd, ...argv] = systemdRun
-    ? [systemdRun, '--user', '--collect', '--quiet', `--unit=opencode-serve-${PORT}-${Date.now()}`, `--setenv=PATH=${PATH}`,
-      `--property=StandardOutput=append:${LOG}`, `--property=StandardError=append:${LOG}`, `--working-directory=${os.homedir()}`, ...serve]
+    ? [systemdRun, '--user', '--collect', '--quiet', `--unit=openchamber-${PORT}-${Date.now()}`, `--setenv=PATH=${PATH}`,
+      `--property=StandardOutput=append:${LOG}`, `--property=StandardError=append:${LOG}`, `--working-directory=${home}`, ...serve]
     : serve;
-  spawn(cmd, argv, {
-    cwd: os.homedir(), detached: true, stdio: ['ignore', log, log], env: { ...process.env, PATH, XDG_RUNTIME_DIR: runtime },
-  }).unref();
-  for (let i = 0; i < 60; i++) {
+  spawn(cmd, argv, { cwd: home, detached: true, stdio: ['ignore', log, log], env }).unref();
+  for (let i = 0; i < 90; i++) {
     await new Promise(r => setTimeout(r, 500));
-    if (await up()) return;
+    if (await chamberUp()) return;
   }
-  throw new Error(`OpenCode's server didn't start on ${LOCAL} in 30 s (its log: ${LOG})`);
+  throw new Error(`OpenChamber didn't start on ${CHAMBER} in 45 s (its log: ${LOG})`);
 }
 
-async function api(method, p, body) {
-  const r = await fetch(`${LOCAL}${p}`, {
-    method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(30_000),
-  });
-  const text = await r.text();
-  if (!r.ok) throw new Error(`${method} ${p}: ${r.status} ${text.slice(0, 200)}`);
-  return text ? JSON.parse(text) : null;
+/** A call to OpenCode's API through its own CLI, which finds the service and signs in: the answer's data. */
+function api(method, p, body) {
+  const r = spawnSync(OPENCODE, ['api', method, p, ...(body ? ['--data', JSON.stringify(body)] : [])],
+    { cwd: home, env, encoding: 'utf8', timeout: 60_000, stdio: ['ignore', 'pipe', 'pipe'] });
+  const out = (r.stdout || '').trim();
+  let json = null;
+  try { json = JSON.parse(out); } catch {}
+  if (r.status !== 0 || !json) throw new Error(`${method} ${p}: ${(out || r.stderr || r.error?.message || '').trim().split('\n')[0].slice(0, 200)}`);
+  return json.data ?? json;
 }
 
 /** Top-level sessions from OpenCode's database (a subagent's have a parent), newest first. */
 async function sessions() {
-  if (!fs.existsSync(DB)) return [];
+  const db = path.join(DATA, 'opencode.db');
+  if (!fs.existsSync(db)) return [];
   const { DatabaseSync } = await import('node:sqlite');
-  const db = new DatabaseSync(DB, { readOnly: true });
+  const d = new DatabaseSync(db, { readOnly: true });
   try {
-    return db.prepare(`SELECT id, title, directory, time_updated FROM session
+    return d.prepare(`SELECT id, title, directory, time_updated FROM session
       WHERE parent_id IS NULL AND time_archived IS NULL AND time_updated >= ? ORDER BY time_updated DESC LIMIT 200`).all(SINCE);
-  } finally { db.close(); }
+  } finally { d.close(); }
 }
 
-async function find(id) {
+async function session(id) {
   const s = (await sessions()).find(x => x.id === id);
   if (!s) throw new Error(`no OpenCode session ${id}`);
   return s;
@@ -121,41 +148,43 @@ const stdin = () => new Promise(resolve => {
 
 const commands = {
   async list() {
-    const running = await up();
-    // Busy ones, from the server when it's up; with it down, none answers until it's started (wake).
-    const status = running ? await api('GET', '/session/status').catch(() => ({})) : {};
+    const service = serviceUp();
+    const ready = service && await chamberUp();
+    // Working ones, from the service when it's up (it's never started just to list).
+    const active = service ? (() => { try { return api('GET', '/api/session/active'); } catch { return {}; } })() : {};
     return {
       sessions: (await sessions()).map(s => ({
         id: s.id, name: null, title: s.title, cwd: s.directory, lastActive: s.time_updated,
-        state: !running ? 'not running' : status[s.id]?.type === 'busy' ? 'busy' : 'idle',
-        remote: false, url: link(s.directory, s.id), wake: !running,
+        state: active[s.id] ? 'busy' : ready ? 'idle' : 'not running',
+        remote: false, url: link(s.id), wake: !ready,
       })),
     };
   },
 
   async open(id) {
-    const s = await find(id);
-    await ensureServer();
-    return { url: link(s.directory, s.id) };
+    await session(id);
+    ensureService();
+    await ensureChamber();
+    return { url: link(id) };
   },
 
   async send(id) {
-    const s = await find(id);
+    const s = await session(id);
     const text = await stdin();
     if (!text.trim()) throw new Error('no text (on stdin)');
-    await ensureServer();
-    await api('POST', `/session/${id}/prompt_async?directory=${encodeURIComponent(s.directory)}`, { parts: [{ type: 'text', text }] });
+    ensureService();
+    api('POST', `/api/session/${encodeURIComponent(id)}/prompt`, { text });
     return { how: 'live', detail: `sent to OpenCode session ${s.title || id} (${s.directory})` };
   },
 
   async start() {
     if (!CWD) throw new Error('start --cwd DIR');
-    const dir = path.resolve(CWD.replace(/^~(?=\/|$)/, os.homedir()));
+    const dir = path.resolve(CWD.replace(/^~(?=\/|$)/, home));
     const text = await stdin();
-    await ensureServer();
-    const s = await api('POST', `/session?directory=${encodeURIComponent(dir)}`, NAME ? { title: NAME } : {});
-    if (text.trim()) await api('POST', `/session/${s.id}/prompt_async?directory=${encodeURIComponent(dir)}`, { parts: [{ type: 'text', text }] });
-    return { id: s.id, name: NAME || s.title || s.id, cwd: dir, url: link(dir, s.id), detail: `a new OpenCode session in ${dir}` };
+    ensureService();
+    const s = api('POST', '/api/session', { ...(NAME ? { title: NAME } : {}), location: { directory: dir } });
+    if (text.trim()) api('POST', `/api/session/${encodeURIComponent(s.id)}/prompt`, { text });
+    return { id: s.id, name: NAME || s.title || s.id, cwd: dir, url: link(s.id), detail: `a new OpenCode session in ${dir}` };
   },
 };
 

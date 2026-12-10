@@ -18,6 +18,7 @@
 //
 // Options: --link URL, --port 4096 (the server's), --opencode PATH (the binary; else found on PATH and the usual places).
 import { spawn } from 'node:child_process';
+process.removeAllListeners('warning'); // node:sqlite's "experimental" note would end up in Otto's errors
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

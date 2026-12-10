@@ -128,7 +128,9 @@ async function sessions() {
   const { DatabaseSync } = await import('node:sqlite');
   const d = new DatabaseSync(db, { readOnly: true });
   try {
-    return d.prepare(`SELECT id, title, directory, time_updated FROM session
+    // v2 keeps them in session_v2 (v1's, migrated, too); a database v2 hasn't opened yet has only v1's session.
+    const table = d.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'session_v2'`).get() ? 'session_v2' : 'session';
+    return d.prepare(`SELECT id, title, directory, time_updated FROM ${table}
       WHERE parent_id IS NULL AND time_archived IS NULL AND time_updated >= ? ORDER BY time_updated DESC LIMIT 200`).all(SINCE);
   } finally { d.close(); }
 }

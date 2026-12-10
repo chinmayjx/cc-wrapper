@@ -63,10 +63,19 @@ async function ensureServer() {
   if (await up()) return;
   fs.mkdirSync(path.dirname(LOG), { recursive: true });
   const log = fs.openSync(LOG, 'a');
-  // Its own session, detached: it outlives this command (and Otto's), and the PATH it needs is the one we have.
-  spawn(BIN, ['serve', '--port', String(PORT), '--hostname', '127.0.0.1'], {
-    cwd: os.homedir(), detached: true, stdio: ['ignore', log, log],
-    env: { ...process.env, PATH: `${path.dirname(BIN)}:${path.dirname(process.execPath)}:${process.env.PATH || ''}` },
+  const serve = [BIN, 'serve', '--port', String(PORT), '--hostname', '127.0.0.1'];
+  const PATH = `${path.dirname(BIN)}:${path.dirname(process.execPath)}:${process.env.PATH || ''}`;
+  // Under systemd (otto-device is a service), a child is in the service's cgroup and dies when Otto restarts: on Linux
+  // with a user manager, it runs as a unit of the user's own instead. Else in a session of its own, detached.
+  const runtime = process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid?.()}`;
+  const systemdRun = process.platform === 'linux' && fs.existsSync(`${runtime}/bus`)
+    && ['/usr/bin/systemd-run', '/bin/systemd-run'].find(f => fs.existsSync(f));
+  const [cmd, ...argv] = systemdRun
+    ? [systemdRun, '--user', '--collect', '--quiet', `--unit=opencode-serve-${PORT}-${Date.now()}`, `--setenv=PATH=${PATH}`,
+      `--property=StandardOutput=append:${LOG}`, `--property=StandardError=append:${LOG}`, `--working-directory=${os.homedir()}`, ...serve]
+    : serve;
+  spawn(cmd, argv, {
+    cwd: os.homedir(), detached: true, stdio: ['ignore', log, log], env: { ...process.env, PATH, XDG_RUNTIME_DIR: runtime },
   }).unref();
   for (let i = 0; i < 60; i++) {
     await new Promise(r => setTimeout(r, 500));

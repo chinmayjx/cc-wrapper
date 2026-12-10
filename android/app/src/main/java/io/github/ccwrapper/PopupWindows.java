@@ -46,7 +46,7 @@ class PopupWindows extends BridgeWebChromeClient {
         if (host == null) return false;
         // Same set as allowNavigation in capacitor.config.ts.
         return host.equals("claude.ai") || host.endsWith(".claude.ai") || host.endsWith(".anthropic.com")
-            || host.endsWith(".claude.com") || host.equals("accounts.google.com") || host.equals("accounts.youtube.com")
+            || host.endsWith(".claude.com") || host.endsWith(".google.com") || host.equals("accounts.youtube.com")
             || host.equals("accounts.google.co.in");
     }
 

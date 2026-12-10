@@ -27,10 +27,11 @@ class SiteView {
         return uri != null && "https".equals(uri.getScheme()) && "antigravity.google.com".equals(uri.getHost());
     }
 
+    /** Google's own hosts stay in: sign-in hops through several after 2-step verification (regional ones too). */
     private static boolean staysIn(Uri uri) {
         String host = uri.getHost();
-        return host != null && (host.equals("antigravity.google.com") || host.equals("accounts.google.com")
-            || host.equals("accounts.youtube.com") || host.equals("accounts.google.co.in"));
+        return host != null && (host.equals("google.com") || host.endsWith(".google.com")
+            || host.matches("(.+\\.)?google\\.[a-z]{2,3}(\\.[a-z]{2})?") || host.equals("accounts.youtube.com"));
     }
 
     private final Activity activity;

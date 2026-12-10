@@ -14,9 +14,9 @@ const config: CapacitorConfig = {
     // Hosts the app may navigate to in place; any other link opens in the system browser.
     // Google sign-in stays inside the app so the session cookie lands here. After 2-step verification
     // Google hops through accounts.youtube.com (and regional google domains) to set its own cookies;
-    // handing those to the browser broke the sign-in with "400 bad request". Only Google's sign-in hosts:
-    // its other sites (antigravity.google.com, docs...) open in their own apps or the browser.
-    allowNavigation: ['claude.ai', '*.claude.ai', '*.anthropic.com', '*.claude.com', 'accounts.google.com',
+    // handing those to the browser broke the sign-in with "400 bad request". Antigravity's links don't load
+    // here: MainActivity sends them to their own view (SiteView) first.
+    allowNavigation: ['claude.ai', '*.claude.ai', '*.anthropic.com', '*.claude.com', '*.google.com',
       'accounts.youtube.com', 'accounts.google.co.in'],
   },
   android: { path: '.', backgroundColor: '#faf9f5', adjustMarginsForEdgeToEdge: 'auto' },

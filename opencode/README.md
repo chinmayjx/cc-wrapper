@@ -1,42 +1,47 @@
 # OpenCode in Otto's Chats
 
-`otto-provider.mjs` is a chat provider for [Otto](https://github.com/chinmayjx/otto): with it, a machine's
-[OpenCode](https://opencode.ai) sessions show in Otto's Chats next to its Claude Code and Codex chats, and tapping one
-opens it in OpenCode's web app.
+`otto-provider.mjs` is a chat provider for [Otto](https://github.com/chinmayjx/otto). With it, a machine's
+[OpenCode](https://opencode.ai) sessions show in Otto's Chats next to its Claude Code and Codex chats. Tapping one opens
+it in [OpenChamber](https://github.com/openchamber/openchamber), a web app for OpenCode that works well on a phone.
 
-It's one file, with no dependencies, and needs Node 22.5 or later (for `node:sqlite`).
+It's one file, with no dependencies. It needs Node 22.5 or later (for `node:sqlite`), OpenCode v2 and OpenChamber.
 
 ## What it does
 
-- **list:** reads the sessions from OpenCode's own database (`~/.local/share/opencode/opencode.db`). Subagent
-  sessions and archived ones are left out. This works with OpenCode's server down. When the server is up, a session
-  that's working shows as busy.
-- **open:** starts OpenCode's server if it isn't running, then gives the session's link. The server is started as
-  `opencode serve --port 4096 --hostname 127.0.0.1`, detached, logging to `~/.local/state/otto-opencode-server.log`.
-  Nothing else starts or stops it: there's no service to install.
+- **list:** reads the sessions from OpenCode's own database (`~/.local/share/opencode/opencode.db`). Subagent sessions
+  and archived ones are left out. This works with nothing running. While OpenCode is running, a session that's working
+  shows as busy.
+- **open:** starts what the session needs, then gives its link (`<link>/?session=<id>`).
+  - OpenCode v2 runs one background service per user. The provider starts it with `opencode service start` if it isn't
+    running.
+  - OpenChamber is started with `openchamber serve --port 3000 --foreground` if it isn't answering. It logs to
+    `~/.local/state/otto-openchamber.log`.
+  - On Linux both run under the user's systemd manager, so they keep running when Otto restarts.
 - **send:** sends a message into a session.
 - **start:** creates a new session in a folder, with a first message.
 
-One server serves every folder, so there's one port to reach.
+Calls to OpenCode go through `opencode api`, which finds the service and signs in to it with its password.
 
 ## Set it up on a machine
 
-1. Install OpenCode and sign in to a provider (`opencode auth login`).
-2. Make the server reachable from your phone. With Otto, run `otto expose 4096 --name opencode`, which gives you
-   `https://opencode.<your domain>`. Any other way to reach port 4096 works too.
-3. Add the provider to the machine's Otto config (`~/.config/otto/config.toml`), then restart `otto-device`:
+1. Install OpenCode v2 (`curl -fsSL https://opencode.ai/v2/install | bash`). Sign in to a model provider
+   (`opencode auth`).
+2. Install OpenChamber (`npm i -g @openchamber/web`).
+3. Make OpenChamber reachable from your phone. With Otto, run `otto expose 3000 --name openchamber`. Any other way to
+   reach port 3000 works too.
+4. Add the provider to the machine's Otto config (`~/.config/otto/config.toml`), then restart `otto-device`:
 
    ```toml
    [providers.opencode]
    label = "OpenCode"
-   command = "/path/to/node /path/to/otto-provider.mjs --link https://opencode.example.com"
+   command = "/path/to/node /path/to/otto-provider.mjs --link https://openchamber.example.com"
    ```
 
-   - `--link` is where your browser reaches the server; session links are built from it.
+   - `--link` is where your browser reaches OpenChamber; session links are built from it.
    - Use absolute paths in `command`: `otto-device` runs with a minimal `PATH`.
-   - The provider finds `opencode` on `PATH`, in `~/.opencode/bin`, `~/.local/bin` or next to `node`. Pass
-     `--opencode PATH` if it's elsewhere.
-   - `--port` sets the server's port (4096 by default).
+   - The provider finds `opencode` in `~/.opencode/bin` or on `PATH`, and `openchamber` on `PATH` or next to `node`.
+     Pass `--opencode PATH` or `--openchamber PATH` if they're elsewhere.
+   - `--port` sets OpenChamber's port (3000 by default).
 
 ## Try it by hand
 

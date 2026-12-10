@@ -120,11 +120,22 @@ public class MainActivity extends BridgeActivity implements SettingsTray.Host {
      * itself in sync: nothing to do if that session is already showing; another session is switched to with
      * client-side routing, like claude.ai's own sidebar. Only a cold start loads the URL.
      */
+    /** Antigravity's page, in its own view over claude.ai. */
+    void openSite(String url) {
+        site.open(url);
+        closeSite.setEnabled(true);
+    }
+
     private void openSessionLink(Intent intent) {
         Uri data = intent == null ? null : intent.getData();
+        // Its https link, or the app's own: <scheme>://open?url=<an Antigravity link> (what Otto sends).
+        if (data != null && BuildConfig.LINK_SCHEME.equals(data.getScheme()) && "open".equals(data.getHost())) {
+            String u = data.getQueryParameter("url");
+            data = u == null ? null : Uri.parse(u);
+            if (!SiteView.handles(data)) return;
+        }
         if (SiteView.handles(data)) {
-            site.open(data.toString());
-            closeSite.setEnabled(true);
+            openSite(data.toString());
             return;
         }
         String url = LinkRouter.sessionUrl(intent);
@@ -167,8 +178,21 @@ public class MainActivity extends BridgeActivity implements SettingsTray.Host {
      * clears), which showed "Can't reach claude.ai" until Retry. Only real network failures do that now.
      */
     private static class OfflineOnlyWhenOffline extends BridgeWebViewClient {
+        private final Bridge bridge;
+
         OfflineOnlyWhenOffline(Bridge bridge) {
             super(bridge);
+            this.bridge = bridge;
+        }
+
+        /** An Antigravity link followed in claude.ai: its own view, not the system (which hands it to the browser). */
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            if (SiteView.handles(request.getUrl()) && bridge.getActivity() instanceof MainActivity) {
+                ((MainActivity) bridge.getActivity()).openSite(request.getUrl().toString());
+                return true;
+            }
+            return super.shouldOverrideUrlLoading(view, request);
         }
 
         @Override

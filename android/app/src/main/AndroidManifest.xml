@@ -29,6 +29,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="${linkScheme}" android:host="session" />
+                <data android:scheme="${linkScheme}" android:host="open" />
             </intent-filter>
 
             <!-- Antigravity's remote-control links, opened in a view of their own (SiteView) -->

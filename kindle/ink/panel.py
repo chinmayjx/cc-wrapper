@@ -67,10 +67,25 @@ class Denied(Exception):
 _jwks = None
 
 
-def check_access(headers):
-    """The email Cloudflare Access signed this request for. Raises Denied unless it's the configured one."""
+LOOPBACK = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
+
+
+def check_access(headers, peer=None):
+    """Who this request is for (the email Access signed it for, or the Otto hub's user). Raises Denied unless it's
+    the configured one."""
     if config.AUTH == "none":
         return "anyone"
+    if config.AUTH == "otto":
+        # The Otto hub checked the login (`otto expose`) and says who in X-Otto-User. Its requests come through
+        # otto-device on this machine, so the header counts only on a connection from this machine.
+        if peer not in LOOPBACK:
+            raise Denied(f"X-Otto-User from {peer}: only through Otto on this machine")
+        user = (headers.get("X-Otto-User") or "").strip().lower()
+        if not user:
+            raise Denied("no Otto user")
+        if not config.ACCESS_EMAIL or user != config.ACCESS_EMAIL.lower():
+            raise Denied("not the user")
+        return user
     if config.AUTH != "access":
         raise Denied(f"unknown KINDLE_AUTH {config.AUTH!r}")
     if not (config.ACCESS_TEAM and config.ACCESS_AUD and config.ACCESS_EMAIL):
@@ -798,7 +813,7 @@ class InkHandler(BaseHTTPRequestHandler):
 
     def _allowed(self):
         try:
-            check_access(self.headers)
+            check_access(self.headers, self.client_address[0])
             return True
         except (Denied, OSError, ValueError, KeyError) as e:
             self.log_message("denied: %s", e)

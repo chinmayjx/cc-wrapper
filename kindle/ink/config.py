@@ -51,7 +51,9 @@ MIC_LISTEN = listen("KINDLE_MIC_LISTEN", "127.0.0.1:8792")
 ORIGIN = get("KINDLE_ORIGIN").rstrip("/")  # https://kindle.example.com: POSTs from any other origin are refused
 
 # Who may in. "access": Cloudflare Access signs every request (Cf-Access-Jwt-Assertion); only ACCESS_EMAIL gets
-# in. "none": no check at all, for a panel only your own network reaches (or local testing).
+# in. "otto": the Otto hub checked the login (the panel exposed with `otto expose`) and passes the user in
+# X-Otto-User, taken only on connections from this machine (otto-device's); only ACCESS_EMAIL gets in.
+# "none": no check at all, for a panel only your own network reaches (or local testing).
 AUTH = get("KINDLE_AUTH", "access")
 ACCESS_TEAM = get("KINDLE_ACCESS_TEAM").rstrip("/")  # https://<team>.cloudflareaccess.com
 ACCESS_AUD = get("KINDLE_ACCESS_AUD")

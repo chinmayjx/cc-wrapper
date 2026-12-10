@@ -96,7 +96,7 @@ All in `kindle/.env` (`.env.example` has each with its default); the environment
 | `KINDLE_LISTEN` | The panel's address | `127.0.0.1:8790` |
 | `KINDLE_MIC_LISTEN` | The phone mic's WebSocket | `127.0.0.1:8792` |
 | `KINDLE_ORIGIN` | The panel's public URL; POSTs from other origins are refused | none |
-| `KINDLE_AUTH` | `access` (Cloudflare Access) or `none` | `access` |
+| `KINDLE_AUTH` | `access` (Cloudflare Access), `otto` (exposed through the Otto hub with `otto expose`: its `X-Otto-User`, on connections from this machine only) or `none` | `access` |
 | `KINDLE_ACCESS_TEAM` | `https://<team>.cloudflareaccess.com` | none |
 | `KINDLE_ACCESS_AUD` | The Access application's audience tag | none |
 | `KINDLE_ACCESS_EMAIL` | The one email let in | none |

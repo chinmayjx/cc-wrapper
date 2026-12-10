@@ -79,8 +79,8 @@ class PopupWindows extends BridgeWebChromeClient {
                     ((MainActivity) bridge.getActivity()).openInMain(uri.toString());
                     return true;
                 }
-                if (firstLoad && SiteView.handles(uri) && bridge.getActivity() instanceof MainActivity) {
-                    // An Antigravity link in a chat: its own view in this app.
+                if (firstLoad && Sites.handles(uri) && bridge.getActivity() instanceof MainActivity) {
+                    // A site's link in a chat (Antigravity, or one of SITES): its own view in this app.
                     dialog.dismiss();
                     ((MainActivity) bridge.getActivity()).openSite(uri.toString());
                     return true;

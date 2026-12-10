@@ -19,21 +19,14 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import java.util.ArrayList;
-import org.json.JSONArray;
-import org.json.JSONObject;
 
 /**
- * The servers overlay: the handle at the top of the page (MainActivity) fades it in over the whole screen; the
- * handle again, or Back, fades it out. It doesn't move, so its lists scroll on their own. Built in code,
- * following the system's dark or light mode like claude.ai does.
+ * The apps overlay: the handle at the top of the page (MainActivity) fades it in over the whole screen; the handle
+ * again, or Back, fades it out. Built in code, following the system's dark or light mode like claude.ai does.
  *
  * Its screens, one at a time (a new one fades in over the last; Back or the back arrow returns):
- * - Claude servers: the chat on screen (its folder, and whether that folder's server is running, with Start if not),
- *   then every folder's Remote Control server on your server's machine, most recently active first (running or
- *   stopped, chats it's serving, when; Start on a stopped one). A folder's server starts a chat's Claude whenever a
- *   message comes for it, so a chat works as long as its server is up. GET HUB_URL/api/sessions/servers.
- * - A server: its chats, the live ones (working or idle) and its earlier ones; a tap opens one. Stop and Delete for
- *   the server. GET HUB_URL/api/sessions/servers/chats?cwd=.
+ * - Apps: Claude Code, Antigravity and your own sites (Sites: SITES in android/.env), the one on screen marked; a tap
+ *   shows it. Each keeps its own page and sign-in while another is shown.
  * - Settings: Kindle dictation.
  */
 final class SettingsTray extends FrameLayout {
@@ -44,13 +37,13 @@ final class SettingsTray extends FrameLayout {
         void onTrayShown(boolean shown);
         /** The reload button: reload the page. */
         void onReload();
-        /** A chat was tapped: show it (https://claude.ai/code/session_...). */
-        void onOpenChat(String url);
-        /** The page's address, to know the chat on screen. */
-        String currentUrl();
+        /** An app was tapped: show it (CLAUDE, or a site's name). */
+        void onOpenApp(String name);
+        /** The app on screen: CLAUDE, or a site's name. */
+        String currentApp();
     }
 
-    interface Action { void run() throws Exception; }
+    static final String CLAUDE = "Claude Code";
 
     private static final int ANIM_MS = 220;
     private static final int RUNNING = 0xFF5FB87F;
@@ -70,11 +63,8 @@ final class SettingsTray extends FrameLayout {
     private boolean updating;
     private final Runnable stateListener = () -> post(this::refresh);
 
-    // The servers screen, and the last answer (shown while a new one comes).
-    private LinearLayout serversBody;
-    private TextView serversStatus;
-    private static JSONObject lastServers;
-    private int generation;
+    // The apps screen.
+    private LinearLayout appsBody;
 
     SettingsTray(Context context, Host host) {
         super(context);
@@ -98,9 +88,9 @@ final class SettingsTray extends FrameLayout {
         pages = new FrameLayout(context);
         frame.addView(pages, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
-        View servers = serversPage(context);
-        stack.add(servers);
-        pages.addView(servers);
+        View apps = appsPage(context);
+        stack.add(apps);
+        pages.addView(apps);
         ViewCompat.setOnApplyWindowInsetsListener(this, (v, in) -> {
             Insets bars = in.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
             frame.setPadding(bars.left, bars.top, bars.right, bars.bottom);
@@ -143,10 +133,10 @@ final class SettingsTray extends FrameLayout {
         else { prepare(); open(); }
     }
 
-    /** About to show: the servers screen, asked for afresh, still invisible. */
+    /** About to show: the apps screen, the one on screen marked, still invisible. */
     private void prepare() {
         while (stack.size() > 1) pop(false);
-        loadServers();
+        showApps();
         // The bars' insets, read directly: the WebView consumes the window's insets (MainActivity), so they may
         // never be dispatched here.
         WindowInsetsCompat in = ViewCompat.getRootWindowInsets(this);
@@ -249,131 +239,27 @@ final class SettingsTray extends FrameLayout {
         top.animate().alpha(0f).setDuration(ANIM_MS).withEndAction(() -> pages.removeView(top)).start();
     }
 
-    // The servers screen.
+    // The apps screen.
 
-    private View serversPage(Context ctx) {
-        serversBody = new LinearLayout(ctx);
-        serversStatus = text(ctx, "", 13, muted);
-        return page(ctx, "Claude servers", false, serversBody,
+    private View appsPage(Context ctx) {
+        appsBody = new LinearLayout(ctx);
+        return page(ctx, "Apps", false, appsBody,
             icon(ctx, R.drawable.ic_refresh, onSurface, "Reload the page", host::onReload),
             icon(ctx, R.drawable.ic_settings, onSurface, "Settings", () -> push(settingsPage(ctx))));
     }
 
-    /** The chat on screen's claude.ai id, or null. */
-    private String session() {
-        String url = host.currentUrl();
-        java.util.regex.Matcher m = url == null ? null : java.util.regex.Pattern.compile("/code/(session_[A-Za-z0-9]+)").matcher(url);
-        return m != null && m.find() ? m.group(1) : null;
-    }
-
-    private void loadServers() {
-        int g = ++generation;
-        String session = session();
-        if (lastServers != null) showServers(lastServers, session, false);
-        else status(serversBody, serversStatus, "Asking your server…");
-        new Thread(() -> {
-            try {
-                JSONObject r = LinkRouter.servers(session);
-                post(() -> { if (g == generation) { lastServers = r; showServers(r, session, true); } });
-            } catch (Exception e) {
-                post(() -> { if (g == generation) status(serversBody, serversStatus, e.getMessage()); });
-            }
-        }).start();
-    }
-
-    private void showServers(JSONObject r, String session, boolean fresh) {
+    private void showApps() {
         Context ctx = getContext();
-        serversBody.removeAllViews();
-        JSONObject chat = r.optJSONObject("chat");
-        if (chat != null && !chat.optString("session").equals(session)) chat = null; // an answer about another chat
-        String here = chat == null ? null : chat.optString("cwd");
-        if (chat != null) {
-            boolean up = chat.optBoolean("server");
-            String sid = chat.optString("session");
-            serversBody.addView(card(ctx, up, "This chat · " + folder(here),
-                up ? "Its server is running: messages reach it" : "Its server is stopped",
-                up ? null : icon(ctx, R.drawable.ic_play, accent, "Start", work(() -> LinkRouter.connect(sid), this::loadServers))));
-        } else if (session != null && fresh) {
-            serversBody.addView(note(ctx, "This chat isn't on your server."));
-        }
-        serversBody.addView(label(ctx, "Servers"));
-        JSONArray list = r.optJSONArray("servers");
-        for (int i = 0; list != null && i < list.length(); i++) {
-            JSONObject s = list.optJSONObject(i);
-            if (s == null) continue;
-            String cwd = s.optString("cwd");
-            boolean up = s.optBoolean("running");
-            int n = s.optInt("chats");
-            String sub = (up ? "running" + (n > 0 ? " · " + n + " live" : "") : "stopped") + when(s.optLong("active"));
-            LinearLayout row = row(ctx, up, folder(cwd) + (cwd.equals(here) ? "  (this chat)" : ""), sub, cwd.equals(here));
-            if (!up) row.addView(icon(ctx, R.drawable.ic_play, accent, "Start", work(() -> LinkRouter.startServer(cwd), this::loadServers)));
-            ImageButton chev = icon(ctx, R.drawable.ic_chevron, muted, null, null);
-            chev.setClickable(false);
-            chev.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-            row.addView(chev);
-            row.setOnClickListener(v -> push(serverPage(ctx, cwd)));
-            serversBody.addView(row);
-        }
+        appsBody.removeAllViews();
+        String here = host.currentApp();
+        appsBody.addView(app(ctx, CLAUDE, "claude.ai/code", here));
+        for (Sites.Site s : Sites.ALL) appsBody.addView(app(ctx, s.name, s.origin.replaceFirst("^https://", ""), here));
     }
 
-    // A server's screen: its state and its chats.
-
-    private View serverPage(Context ctx, String cwd) {
-        LinearLayout body = new LinearLayout(ctx);
-        TextView status = text(ctx, "", 13, muted);
-        Runnable[] load = new Runnable[1];
-        load[0] = () -> {
-            if (body.getChildCount() == 0) status(body, status, "Asking your server…");
-            new Thread(() -> {
-                try {
-                    JSONObject r = LinkRouter.serverChats(cwd);
-                    post(() -> showServer(ctx, body, r, load[0]));
-                } catch (Exception e) {
-                    post(() -> status(body, status, e.getMessage()));
-                }
-            }).start();
-        };
-        String name = folder(cwd);
-        View page = page(ctx, name, true, body,
-            icon(ctx, R.drawable.ic_stop, onSurface, "Stop", confirm(ctx,
-                "Stop the server of " + name + "?\n\nIts chats' Claudes stop with it; a message to one of them waits until it's started again.",
-                "Stop", work(() -> LinkRouter.stopServer(cwd), () -> { load[0].run(); loadServers(); }))),
-            icon(ctx, R.drawable.ic_delete, onSurface, "Delete", confirm(ctx,
-                "Delete the server of " + name + "?\n\nIt stops, and leaves the list until a chat starts there again.",
-                "Delete", work(() -> LinkRouter.deleteServer(cwd), () -> { pop(true); loadServers(); }))));
-        load[0].run();
-        return page;
-    }
-
-    private void showServer(Context ctx, LinearLayout body, JSONObject r, Runnable reload) {
-        body.removeAllViews();
-        boolean up = r.optBoolean("running");
-        JSONArray live = r.optJSONArray("live"), earlier = r.optJSONArray("earlier");
-        int n = live == null ? 0 : live.length();
-        String cwd = r.optString("cwd");
-        long active = r.optLong("active");
-        body.addView(card(ctx, up, up ? "Server running" : "Server stopped",
-            (up ? n + (n == 1 ? " chat" : " chats") + " live" : "Its chats wait for it") + (active > 0 ? " · last active " + agoMs(active) : ""),
-            up ? null : icon(ctx, R.drawable.ic_play, accent, "Start", work(() -> LinkRouter.startServer(cwd), () -> { reload.run(); loadServers(); }))));
-        if (n > 0) {
-            body.addView(label(ctx, "Live"));
-            for (int i = 0; i < n; i++) body.addView(chatRow(ctx, live.optJSONObject(i), true));
-        }
-        if (earlier != null && earlier.length() > 0) {
-            body.addView(label(ctx, "Earlier"));
-            for (int i = 0; i < earlier.length(); i++) body.addView(chatRow(ctx, earlier.optJSONObject(i), false));
-        }
-        if (n == 0 && (earlier == null || earlier.length() == 0)) body.addView(note(ctx, "No chats here yet."));
-    }
-
-    private View chatRow(Context ctx, JSONObject c, boolean live) {
-        String t = c.optString("title");
-        String sub = live ? (c.optBoolean("working") ? "working" : "idle") : "";
-        String w = ago(c.optString("updated"));
-        if (!w.isEmpty()) sub = sub.isEmpty() ? w : sub + " · " + w;
-        LinearLayout row = row(ctx, live, t.isEmpty() ? "Untitled" : t, sub, false);
-        String url = c.optString("url");
-        row.setOnClickListener(v -> host.onOpenChat(url));
+    private View app(Context ctx, String name, String where, String here) {
+        boolean on = name.equals(here);
+        LinearLayout row = row(ctx, on, name, on ? where + " · on screen" : where, on);
+        row.setOnClickListener(v -> { close(); host.onOpenApp(name); });
         return row;
     }
 
@@ -410,18 +296,6 @@ final class SettingsTray extends FrameLayout {
 
     // ---- pieces -------------------------------------------------------------------------------------------------
 
-    /** A box at the top of a screen: a dot, a title, a line under it, and a button (or none). */
-    private View card(Context ctx, boolean up, String title, String sub, View button) {
-        LinearLayout c = row(ctx, up, title, sub, false);
-        c.setBackground(round(card, dp(14)));
-        c.setPadding(dp(14), dp(8), dp(6), dp(8));
-        if (button != null) c.addView(button);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(dp(12), dp(4), dp(12), dp(6));
-        c.setLayoutParams(lp);
-        return c;
-    }
-
     /** A list row: a dot (green when up), a title, a line under it. */
     private LinearLayout row(Context ctx, boolean up, String title, String sub, boolean here) {
         LinearLayout row = new LinearLayout(ctx);
@@ -455,27 +329,6 @@ final class SettingsTray extends FrameLayout {
         return row;
     }
 
-    private TextView label(Context ctx, String s) {
-        TextView t = text(ctx, s.toUpperCase(java.util.Locale.ROOT), 12, muted);
-        t.setLetterSpacing(0.06f);
-        t.setPadding(dp(20), dp(14), dp(20), dp(4));
-        return t;
-    }
-
-    private TextView note(Context ctx, String s) {
-        TextView t = text(ctx, s, 13, muted);
-        t.setPadding(dp(20), dp(6), dp(20), dp(6));
-        return t;
-    }
-
-    /** A screen's body showing only a line of status ("Asking…", an error). */
-    private void status(LinearLayout body, TextView status, String s) {
-        body.removeAllViews();
-        status.setText(s);
-        status.setPadding(dp(20), dp(10), dp(20), dp(10));
-        body.addView(status);
-    }
-
     private ImageButton icon(Context ctx, int res, int color, String label, Runnable click) {
         ImageButton b = new ImageButton(ctx);
         b.setImageResource(res);
@@ -487,51 +340,6 @@ final class SettingsTray extends FrameLayout {
         if (click != null) b.setOnClickListener(v -> click.run());
         b.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
         return b;
-    }
-
-    /** Runs `action` off the UI thread (starting a server takes a while), saying so meanwhile and on a failure,
-     * then `then`. */
-    private Runnable work(Action action, Runnable then) {
-        return () -> {
-            android.widget.Toast.makeText(getContext(), "Working on it…", android.widget.Toast.LENGTH_SHORT).show();
-            new Thread(() -> {
-                Exception failed = null;
-                try { action.run(); } catch (Exception e) { failed = e; }
-                Exception f = failed;
-                post(() -> {
-                    if (f != null) android.widget.Toast.makeText(getContext(), f.getMessage(), android.widget.Toast.LENGTH_LONG).show();
-                    then.run();
-                });
-            }).start();
-        };
-    }
-
-    private Runnable confirm(Context ctx, String message, String yes, Runnable go) {
-        return () -> new android.app.AlertDialog.Builder(ctx)
-            .setMessage(message)
-            .setPositiveButton(yes, (d, w) -> go.run())
-            .setNegativeButton("Cancel", null)
-            .show();
-    }
-
-    /** A folder as shown: its path under the home folder (/home/me/code/x -> code/x). */
-    private static String folder(String cwd) {
-        String s = cwd.replaceFirst("^/home/[^/]+/?", "").replaceFirst("^/root/?", "");
-        return s.isEmpty() ? "~ (home)" : s;
-    }
-
-    /** " · 5 min ago" for a time in ms; empty for 0. */
-    private static String when(long ms) {
-        return ms <= 0 ? "" : " · " + agoMs(ms);
-    }
-
-    private static String ago(String iso) {
-        try { return agoMs(java.time.Instant.parse(iso).toEpochMilli()); } catch (Exception e) { return ""; }
-    }
-
-    private static String agoMs(long ms) {
-        long s = Math.max(0, (System.currentTimeMillis() - ms) / 1000);
-        return s < 60 ? "just now" : s < 3600 ? (s / 60) + " min ago" : s < 86400 ? (s / 3600) + " h ago" : (s / 86400) + " d ago";
     }
 
     private static GradientDrawable round(int color, int radius) {

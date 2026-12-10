@@ -17,15 +17,12 @@ Claude account) and injects a small script and stylesheet before the page render
   the microphone works for dictation, and the offline page only appears when the network is really down.
 - **Push notifications** (needs your own Firebase project and a server that sends them; see below): a
   notification per session that opens it when tapped.
-- **An overlay of your Claude servers:** tap the small handle at the top centre of the page and it fades in over
-  the screen; tap it again (or Back) to close. Your server's machine runs one Remote Control server per
-  folder, which starts a chat's Claude whenever a message comes for it, so a chat works as long as its folder's
-  server is up. It shows the chat on screen (whether its server is running, Start if not) and every folder's
-  server, most recently active first; a tap on one shows its chats (live, working or idle, and earlier ones; a tap
-  opens one) with Stop and Delete. Settings (Kindle dictation: the phone as the microphone of a Kindle or other
-  frontend your server runs, see below) are behind its gear. Needs `GET HUB_URL/api/sessions/servers?session=<id>`,
-  `GET HUB_URL/api/sessions/servers/chats?cwd=`, `POST HUB_URL/api/sessions/servers/start|stop|delete {"cwd"}` and
-  `POST HUB_URL/api/sessions/<id>/connect` (the sessions server in kindle/README.md).
+- **Your agents' apps in one place:** tap the small handle at the top centre of the page and the apps list fades in
+  over the screen: Claude Code, Antigravity and your own sites (`SITES`: your OpenCode, say), the one on screen
+  marked. A tap shows it; each app keeps its own page and sign-in while another is shown, and Back from one returns
+  to Claude Code. Links to them (a chat's link from another app, or one in a chat) open in their own view too.
+  Settings (Kindle dictation: the phone as the microphone of a Kindle or other frontend your server runs, see
+  below) are behind its gear.
 
 This is an unofficial, personal project. It is not affiliated with or endorsed by Anthropic. The injected fixes
 depend on claude.ai's current markup and can break when the site changes.
@@ -66,6 +63,7 @@ built without the Firebase values simply skips Firebase.
 | `FIREBASE_APP_ID` | Project settings → General → Your apps → your Android app's App ID (`1:…:android:…`) | no push |
 | `FIREBASE_API_KEY` | Project settings → General → Web API key | no push |
 | `HUB_URL` | Base URL of your server: the app registers its FCM token there, and Kindle dictation connects to it. `PUSH_SERVER_URL`, its old name, still works | token only logged, no Kindle dictation |
+| `SITES` | Your own sites in the apps list: `Name|https://host:port/`, comma-separated. The first one's links open in the app (give it a port) | Claude Code and Antigravity only |
 | `INJECT_DEV_URL` | Debug build only: a URL serving `inject.js` and `inject.css`, re-fetched whenever the app comes to the front, so edits need no reinstall | bundled files only |
 | `CCM_KEYSTORE`, `CCM_KEYSTORE_PASSWORD`, `CCM_KEY_ALIAS` | Release signing: keystore path, its (and the key's) password, key alias (default `cc-mobile`) | release signed with the debug key |
 
@@ -95,13 +93,10 @@ the FCM HTTP v1 API with a service account of the same Firebase project.
 The Firebase values are client configuration rather than secrets, but they identify your project, so they stay
 out of the repo.
 
-## Settings tray
+## Apps list and settings
 
-Swipe down on the page's top bar (the strip just below the status bar, about 48dp tall) to pull the tray down
-over the page. Only a downward drag that starts in that strip opens it: taps on the page's header, scrolling and
-sideways swipes go to the page as before, and a swipe that starts on the status bar itself is still Android's
-notification shade. Swipe the tray up, tap below it or press Back to close it. It follows the system's dark or
-light mode.
+Tap the handle at the top centre of the page to show the apps list, again (or Back) to close it. It follows the
+system's dark or light mode. The gear opens the settings.
 
 ### Kindle dictation
 

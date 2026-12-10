@@ -17,6 +17,12 @@ if (envFile.exists()) {
     }
 }
 ext.setting = { String key -> (dotEnv[key] ?: System.getenv(key) ?: '').toString() }
+// The first of SITES, for the manifest's link filter: its host and port (a placeholder that matches nothing without one).
+ext.firstSite = { ->
+    def first = setting('SITES').split(',')[0].split('\\|', 2)
+    def u = first.length == 2 ? new URI(first[1].trim()) : null
+    u?.host && u.port > 0 ? [host: u.host, port: u.port.toString()] : [host: 'sites.invalid', port: '443']
+}()
 def javaString = { String v -> '"' + v.replace('\\', '\\\\').replace('"', '\\"') + '"' }
 
 def firebaseKeys = ['FIREBASE_PROJECT_ID', 'FIREBASE_SENDER_ID', 'FIREBASE_APP_ID', 'FIREBASE_API_KEY']
@@ -45,6 +51,9 @@ android {
         // Your server (HUB_URL; PUSH_SERVER_URL is its old name, still read): the app registers its FCM token there,
         // and Kindle dictation connects to its /api/mic WebSocket (empty = neither).
         buildConfigField "String", "HUB_URL", javaString((setting('HUB_URL') ?: setting('PUSH_SERVER_URL')).replaceAll('/+$', ''))
+        // Your own agents' web apps in the apps list, after Claude Code and Antigravity (SITES: "Name|https://host:port/",
+        // comma-separated). The first one's links open in the app too (the manifest's siteHost and sitePort).
+        buildConfigField "String", "SITES", javaString(setting('SITES'))
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -78,14 +87,14 @@ android {
             buildConfigField "String", "INJECT_DEV_URL", javaString(injectDev && !injectDev.endsWith('/') ? injectDev + '/' : injectDev)
             // Notification taps open <scheme>://session/<id>; separate schemes keep Dev and release apart.
             buildConfigField "String", "LINK_SCHEME", '"ccm-dev"'
-            manifestPlaceholders = [linkScheme: "ccm-dev"]
+            manifestPlaceholders = [linkScheme: "ccm-dev", siteHost: firstSite.host, sitePort: firstSite.port]
         }
         release {
             resValue "string", "app_name", "Claude Code"
             resValue "string", "title_activity_main", "Claude Code"
             buildConfigField "String", "INJECT_DEV_URL", '""'
             buildConfigField "String", "LINK_SCHEME", '"ccm"'
-            manifestPlaceholders = [linkScheme: "ccm"]
+            manifestPlaceholders = [linkScheme: "ccm", siteHost: firstSite.host, sitePort: firstSite.port]
             signingConfig setting('CCM_KEYSTORE') ? signingConfigs.release : signingConfigs.debug
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'

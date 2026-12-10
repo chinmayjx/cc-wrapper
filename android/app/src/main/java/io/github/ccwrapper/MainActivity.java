@@ -46,12 +46,12 @@ public class MainActivity extends BridgeActivity implements SettingsTray.Host {
             if (tray != null) tray.back();
         }
     };
-    // Antigravity, in a view of its own over claude.ai (SiteView): Back hides it, keeping it alive.
-    private final SiteView site = new SiteView(this);
+    // Antigravity and your own sites, each in a view of its own over claude.ai (Sites): Back hides it, keeping it alive.
+    private final Sites sites = new Sites(this);
     private final OnBackPressedCallback closeSite = new OnBackPressedCallback(false) {
         @Override
         public void handleOnBackPressed() {
-            site.hide();
+            sites.hide();
             setEnabled(false);
         }
     };
@@ -120,21 +120,21 @@ public class MainActivity extends BridgeActivity implements SettingsTray.Host {
      * itself in sync: nothing to do if that session is already showing; another session is switched to with
      * client-side routing, like claude.ai's own sidebar. Only a cold start loads the URL.
      */
-    /** Antigravity's page, in its own view over claude.ai. */
+    /** A site's page (Antigravity, or one of SITES), in its own view over claude.ai. */
     void openSite(String url) {
-        site.open(url);
+        sites.open(url);
         closeSite.setEnabled(true);
     }
 
     private void openSessionLink(Intent intent) {
         Uri data = intent == null ? null : intent.getData();
-        if (SiteView.handles(data)) {
+        if (Sites.handles(data)) {
             openSite(data.toString());
             return;
         }
         String url = LinkRouter.sessionUrl(intent);
         if (url != null) {
-            if (site.visible()) { site.hide(); closeSite.setEnabled(false); }
+            if (sites.visible()) { sites.hide(); closeSite.setEnabled(false); }
             onOpenChat(url);
         }
     }
@@ -146,8 +146,7 @@ public class MainActivity extends BridgeActivity implements SettingsTray.Host {
         else getBridge().getWebView().loadUrl(url);
     }
 
-    /** A chat from the tray's list, or a notification: https://claude.ai/code/session_... */
-    @Override
+    /** A Claude Code chat, from a link or a notification: https://claude.ai/code/session_... */
     public void onOpenChat(String url) {
         if (tray != null) tray.close();
         WebView webView = getBridge().getWebView();
@@ -179,10 +178,10 @@ public class MainActivity extends BridgeActivity implements SettingsTray.Host {
             this.bridge = bridge;
         }
 
-        /** An Antigravity link followed in claude.ai: its own view, not the system (which hands it to the browser). */
+        /** A site's link followed in claude.ai: its own view, not the system (which hands it to the browser). */
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-            if (SiteView.handles(request.getUrl()) && bridge.getActivity() instanceof MainActivity) {
+            if (Sites.handles(request.getUrl()) && bridge.getActivity() instanceof MainActivity) {
                 ((MainActivity) bridge.getActivity()).openSite(request.getUrl().toString());
                 return true;
             }
@@ -289,6 +288,7 @@ public class MainActivity extends BridgeActivity implements SettingsTray.Host {
     private void addTray() {
         tray = new SettingsTray(this, this);
         addContentView(tray, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        tray.setElevation(10 * getResources().getDisplayMetrics().density); // over a site's view, under the handle
         addHandle();
     }
 
@@ -328,7 +328,7 @@ public class MainActivity extends BridgeActivity implements SettingsTray.Host {
         h.addView(pill, new android.widget.FrameLayout.LayoutParams(Math.round(36 * d), Math.round(5 * d),
             android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL));
         ((android.widget.FrameLayout.LayoutParams) pill.getLayoutParams()).topMargin = Math.round(4 * d);
-        h.setContentDescription("Claude servers");
+        h.setContentDescription("Apps");
         h.setOnClickListener(v -> tray.toggle());
         android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(Math.round(72 * d), Math.round(22 * d),
             android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL);
@@ -350,14 +350,28 @@ public class MainActivity extends BridgeActivity implements SettingsTray.Host {
     }
 
     @Override
-    public String currentUrl() {
-        return getBridge().getWebView().getUrl();
+    public String currentApp() {
+        Sites.Site s = sites.current();
+        return s == null ? SettingsTray.CLAUDE : s.name;
+    }
+
+    /** From the apps list: Claude Code (the main view), or a site's view. */
+    @Override
+    public void onOpenApp(String name) {
+        if (SettingsTray.CLAUDE.equals(name)) {
+            sites.hide();
+            closeSite.setEnabled(false);
+        } else {
+            sites.show(name);
+            closeSite.setEnabled(true);
+        }
     }
 
     @Override
     public void onReload() {
         tray.close();
-        getBridge().getWebView().reload();
+        if (sites.visible()) sites.reload();
+        else getBridge().getWebView().reload();
     }
 
     @Override

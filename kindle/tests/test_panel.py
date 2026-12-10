@@ -54,6 +54,21 @@ class AccessTest(unittest.TestCase):
                 ink.check_access({"Cf-Access-Jwt-Assertion": token()})
 
 
+class OttoAuthTest(unittest.TestCase):
+    def test_the_hubs_user_through_this_machine_only(self):
+        with mock.patch.object(ink.config, "AUTH", "otto"), mock.patch.object(ink.config, "ACCESS_EMAIL", "Me@example.com"):
+            self.assertEqual(ink.check_access({"X-Otto-User": "me@example.com"}, "127.0.0.1"), "me@example.com")
+            self.assertEqual(ink.check_access({"X-Otto-User": "me@example.com"}, "::1"), "me@example.com")
+            for headers, peer in [({"X-Otto-User": "me@example.com"}, "10.0.0.5"), ({}, "127.0.0.1"),
+                                  ({"X-Otto-User": "someone@else.com"}, "127.0.0.1"),
+                                  ({"Cf-Access-Jwt-Assertion": token()}, "127.0.0.1")]:
+                with self.assertRaises(ink.Denied):
+                    ink.check_access(headers, peer)
+        with mock.patch.object(ink.config, "AUTH", "otto"), mock.patch.object(ink.config, "ACCESS_EMAIL", ""):
+            with self.assertRaises(ink.Denied):
+                ink.check_access({"X-Otto-User": "me@example.com"}, "127.0.0.1")
+
+
 class RenderTest(unittest.TestCase):
     def test_escapes_everything(self):
         evil = '<script>alert(1)</script> **<img src=x onerror=alert(1)>** `<b>` [<i>x</i>](javascript:alert(1))'

@@ -128,12 +128,6 @@ public class MainActivity extends BridgeActivity implements SettingsTray.Host {
 
     private void openSessionLink(Intent intent) {
         Uri data = intent == null ? null : intent.getData();
-        // Its https link, or the app's own: <scheme>://open?url=<an Antigravity link> (what Otto sends).
-        if (data != null && BuildConfig.LINK_SCHEME.equals(data.getScheme()) && "open".equals(data.getHost())) {
-            String u = data.getQueryParameter("url");
-            data = u == null ? null : Uri.parse(u);
-            if (!SiteView.handles(data)) return;
-        }
         if (SiteView.handles(data)) {
             openSite(data.toString());
             return;

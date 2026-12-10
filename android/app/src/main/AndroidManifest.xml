@@ -48,14 +48,7 @@
                 <data android:scheme="https" android:host="antigravity.google.com" android:pathPrefix="/r/" />
             </intent-filter>
 
-            <!-- The first of your own sites (SITES in android/.env): its links open in its view.
-                 Not verified: add it under this app's "Open by default" in Android's settings. -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="${siteHost}" />
-            </intent-filter>
+            <!-- Your own sites (SITES in android/.env) get their link filter from app/build.gradle. -->
 
         </activity>
 

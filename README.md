@@ -63,7 +63,7 @@ built without the Firebase values simply skips Firebase.
 | `FIREBASE_APP_ID` | Project settings → General → Your apps → your Android app's App ID (`1:…:android:…`) | no push |
 | `FIREBASE_API_KEY` | Project settings → General → Web API key | no push |
 | `HUB_URL` | Base URL of your server: the app registers its FCM token there, and Kindle dictation connects to it. `PUSH_SERVER_URL`, its old name, still works | token only logged, no Kindle dictation |
-| `SITES` | Your own sites in the apps list: `Name|https://host[:port]/`, comma-separated. The first one's links open in the app | Claude Code and Antigravity only |
+| `SITES` | Your own sites in the apps list: `Name|https://host[:port]/`, comma-separated. Their links open in the app (add each host under its "Open by default" in Android's settings) | Claude Code and Antigravity only |
 | `INJECT_DEV_URL` | Debug build only: a URL serving `inject.js` and `inject.css`, re-fetched whenever the app comes to the front, so edits need no reinstall | bundled files only |
 | `CCM_KEYSTORE`, `CCM_KEYSTORE_PASSWORD`, `CCM_KEY_ALIAS` | Release signing: keystore path, its (and the key's) password, key alias (default `cc-mobile`) | release signed with the debug key |
 

@@ -14,7 +14,7 @@
 // For OpenCode v2. Its sessions are served by one background service per user (`opencode service`), which keeps its
 // address and password in its own files; this talks to it through `opencode api`, which finds it, signs in, and starts
 // it when it isn't running. They open in OpenChamber (a web app for OpenCode that works on a phone), which uses the same
-// service: a session's link is `<link>/?session=<id>`, at --link (where your browser reaches OpenChamber, e.g. through
+// service: a session's link is `<link>/index.html?session=<id>`, at --link (where your browser reaches OpenChamber, e.g. through
 // `otto expose`). Nothing is kept running: list reads OpenCode's own database, so it works with everything down, and
 // open, send and start bring up what they need.
 //
@@ -60,7 +60,9 @@ function find(name) {
   return name;
 }
 
-const link = id => `${LINK}/?session=${encodeURIComponent(id)}`;
+// /index.html rather than /: Otto claims a bare / on tailnet names (its hub's front page) and would send the link on to
+// the browser, past the app that should open it.
+const link = id => `${LINK}/index.html?session=${encodeURIComponent(id)}`;
 
 /** OpenCode's background service is running (its own record of itself, and that process alive). */
 function serviceUp() {

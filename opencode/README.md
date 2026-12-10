@@ -11,7 +11,7 @@ It's one file, with no dependencies. It needs Node 22.5 or later (for `node:sqli
 - **list:** reads the sessions from OpenCode's own database (`~/.local/share/opencode/opencode.db`). Subagent sessions
   and archived ones are left out. This works with nothing running. While OpenCode is running, a session that's working
   shows as busy.
-- **open:** starts what the session needs, then gives its link (`<link>/?session=<id>`).
+- **open:** starts what the session needs, then gives its link (`<link>/index.html?session=<id>`).
   - OpenCode v2 runs one background service per user. The provider starts it with `opencode service start` if it isn't
     running.
   - OpenChamber is started with `openchamber serve --port 3000 --foreground` if it isn't answering. It logs to

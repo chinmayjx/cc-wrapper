@@ -13,10 +13,12 @@ The protocol:
     phone -> server   text   "error <message>"       the mic couldn't start (busy, no permission); not recording
 
 The server pings every 30 s and drops a phone it hasn't heard from (pongs included) in 90 s. One phone at a time:
-a new connection replaces the old one.
+a new connection replaces the old one, which gets a close frame with code 4000 (REPLACED) first, so the app knows
+not to reconnect straight away and take the mic back (two apps on one phone would otherwise swap it every second).
 """
 
 import socket
+import struct
 import sys
 import threading
 import time
@@ -38,6 +40,9 @@ class NotReady(Exception):
 
 def _log(msg):
     sys.stderr.write(f"mic: {msg}\n")
+
+
+REPLACED = 4000  # the close code a replaced phone gets
 
 
 class _Link:
@@ -200,6 +205,10 @@ class PhoneMic:
                 old, self._link = self._link, link
                 self._cond.notify_all()
             if old is not None and old is not link:
+                try:
+                    old.send(websocket.CLOSE, struct.pack("!H", REPLACED) + b"replaced by another phone")
+                except OSError:
+                    pass
                 old.close()
             _log(f"{link.name} connected")
         elif word == "stopped":

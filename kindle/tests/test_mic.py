@@ -131,7 +131,11 @@ class MicSocketTest(unittest.TestCase):
         second = FakePhone(self.port, "Second")
         self.addCleanup(second.close)
         self.assertTrue(wait(lambda: self.phone_mic.connected() == "Second"))
-        self.assertEqual(first.sock.recv(1), b"")  # the server closed the old one
+        b0, b1 = first.sock.recv(2, socket.MSG_WAITALL)  # the old one gets close code 4000, then the socket closes
+        self.assertEqual(b0 & 0x0F, websocket.CLOSE)
+        close = first.sock.recv(b1 & 0x7F, socket.MSG_WAITALL)
+        self.assertEqual(struct.unpack("!H", close[:2])[0], mic.REPLACED)
+        self.assertEqual(first.sock.recv(1), b"")
         self.phone_mic.start()
         self.assertEqual(second.recv_text(), "start")
 

@@ -56,6 +56,7 @@ public class MicService extends Service {
     private static final String CHANNEL = "dictation";
     private static final int NOTIFICATION = 2;
     private static final int RATE = 16000;
+    private static final int REPLACED = 4000; // the close code an Ink sends a phone it replaced with another (ink/mic.py)
     private static final long MAX_RECORDING_MS = 35 * 60_000; // the hub stops at 30 minutes; this is a backstop
 
     /** "off", "connecting", "connected", "recording", or why it can't connect; shown in the tray. */
@@ -146,6 +147,9 @@ public class MicService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        // Started again (the app came to the front, or the switch was turned on): take back the mic of any Ink
+        // that another phone or app took over.
+        if (running) for (Link l : links) if (l.replaced) { l.replaced = false; l.backoffMs = 1000; l.connect(); }
         if (!running) {
             running = true;
             http = new OkHttpClient.Builder()
@@ -154,7 +158,7 @@ public class MicService extends Service {
                 .build();
             netCallback = new ConnectivityManager.NetworkCallback() {
                 @Override public void onAvailable(Network n) {
-                    main.post(() -> { for (Link l : links) if (l.socket == null && running) { main.removeCallbacks(l.reconnect); l.backoffMs = 1000; l.connect(); } });
+                    main.post(() -> { for (Link l : links) if (l.socket == null && !l.replaced && running) { main.removeCallbacks(l.reconnect); l.backoffMs = 1000; l.connect(); } });
                 }
             };
             try {
@@ -197,6 +201,7 @@ public class MicService extends Service {
         WebSocket socket;
         long backoffMs = 1000;
         String state = "connecting";
+        boolean replaced; // the Ink took another phone (close code REPLACED): stay off until the app is opened again
         final Runnable reconnect = this::connect;
 
         Link(String url) {
@@ -238,7 +243,8 @@ public class MicService extends Service {
         @Override
         public void onClosing(WebSocket ws, int code, String reason) {
             ws.close(1000, null);
-            dropped(ws, "closed by the hub");
+            if (code == REPLACED) main.post(() -> { if (socket == ws) replaced = true; });
+            dropped(ws, code == REPLACED ? "in use by another phone or app; open this app to take it back" : "closed by the hub");
         }
 
         @Override
@@ -260,6 +266,7 @@ public class MicService extends Service {
                 socket = null;
                 if (!running) return;
                 setState(this, why);
+                if (replaced) return;
                 main.postDelayed(reconnect, backoffMs);
                 backoffMs = Math.min(backoffMs * 2, 30_000);
             });
@@ -356,11 +363,12 @@ public class MicService extends Service {
         link.state = s;
         if (links.size() <= 1) { setState(s); return; }
         String recording = null;
-        List<String> ready = new ArrayList<>(), connecting = new ArrayList<>(), down = new ArrayList<>();
+        List<String> ready = new ArrayList<>(), connecting = new ArrayList<>(), down = new ArrayList<>(), taken = new ArrayList<>();
         for (Link l : links) {
             if ("recording".equals(l.state)) recording = l.name;
             else if ("connected".equals(l.state)) ready.add(l.name);
             else if ("connecting".equals(l.state)) connecting.add(l.name);
+            else if (l.replaced) taken.add(l.name);
             else down.add(l.name + " (" + l.state + ")");
         }
         StringBuilder b = new StringBuilder("=");
@@ -369,6 +377,7 @@ public class MicService extends Service {
         else b.append("Not connected");
         if (!connecting.isEmpty()) b.append(" · connecting to ").append(String.join(", ", connecting));
         if (!down.isEmpty()) b.append(" · retrying ").append(String.join(", ", down));
+        if (!taken.isEmpty()) b.append(" · ").append(String.join(", ", taken)).append(" in use by another phone or app (open this app to take it back)");
         setState(b.toString());
     }
 
@@ -411,7 +420,9 @@ public class MicService extends Service {
             case "connecting": return "Connecting to the hub…";
             case "connected": return "Ready: the Kindle's Mic button records through this phone";
             case "recording": return "Recording for the Kindle";
-            default: return s.substring(0, 1).toUpperCase() + s.substring(1) + ", retrying…";
+            default:
+                String line = s.substring(0, 1).toUpperCase() + s.substring(1);
+                return s.startsWith("in use by") ? line : line + ", retrying…";
         }
     }
 }

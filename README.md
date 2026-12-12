@@ -21,8 +21,6 @@ Claude account) and injects a small script and stylesheet before the page render
   over the screen: Claude Code, Antigravity and your own sites (`SITES`: your OpenCode, say), the one on screen
   marked. A tap shows it; each app keeps its own page and sign-in while another is shown, and Back from one returns
   to Claude Code. Links to them (a chat's link from another app, or one in a chat) open in their own view too.
-  Settings (Kindle dictation: the phone as the microphone of a Kindle or other frontend your server runs, see
-  below) are behind its gear.
 
 This is an unofficial, personal project. It is not affiliated with or endorsed by Anthropic. The injected fixes
 depend on claude.ai's current markup and can break when the site changes.
@@ -62,7 +60,7 @@ built without the Firebase values simply skips Firebase.
 | `FIREBASE_SENDER_ID` | Project settings → Cloud Messaging → Sender ID (= the project number) | no push |
 | `FIREBASE_APP_ID` | Project settings → General → Your apps → your Android app's App ID (`1:…:android:…`) | no push |
 | `FIREBASE_API_KEY` | Project settings → General → Web API key | no push |
-| `HUB_URL` | Base URL of your server: the app registers its FCM token there, and Kindle dictation connects to it. `PUSH_SERVER_URL`, its old name, still works | token only logged, no Kindle dictation |
+| `HUB_URL` | Base URL of your server: the app registers its FCM token there. `PUSH_SERVER_URL`, its old name, still works | token only logged |
 | `SITES` | Your own sites in the apps list: `Name|https://host[:port]/`, comma-separated. Their links open in the app (add each host under its "Open by default" in Android's settings) | Claude Code and Antigravity only |
 | `INJECT_DEV_URL` | Debug build only: a URL serving `inject.js` and `inject.css`, re-fetched whenever the app comes to the front, so edits need no reinstall | bundled files only |
 | `CCM_KEYSTORE`, `CCM_KEYSTORE_PASSWORD`, `CCM_KEY_ALIAS` | Release signing: keystore path, its (and the key's) password, key alias (default `cc-mobile`) | release signed with the debug key |
@@ -93,41 +91,16 @@ the FCM HTTP v1 API with a service account of the same Firebase project.
 The Firebase values are client configuration rather than secrets, but they identify your project, so they stay
 out of the repo.
 
-## Apps list and settings
+## Apps list
 
 Tap the handle at the top centre of the page to show the apps list, again (or Back) to close it. It follows the
-system's dark or light mode. The gear opens the settings.
-
-### Kindle dictation
-
-A Kindle has no microphone. With **Kindle dictation (use this phone's mic)** switched on in the tray, the phone
-records for a frontend your server runs (e.g. a Kindle panel's Mic button), with the phone locked or not. The
-first time, the app asks for the microphone (and on Android 13+ for notifications, for the service's ongoing
-notification, which also has a Turn off button). The switch is remembered: the service starts again whenever
-the app comes to the front. Needs `HUB_URL`.
-
-While it's on, a foreground service (type microphone) keeps a WebSocket open to `<HUB_URL as ws(s)>/api/mic`,
-reconnecting with backoff when it drops. To dictate for more than one server (an Ink on each of several machines),
-list their mic URLs in `MIC_URLS` instead (comma-separated); the phone keeps one WebSocket open to each and records
-for whichever sends `start` first, answering another's `start` meanwhile with an `error`. The mic itself is only open
-between the server's `start` and `stop`:
-
-| Direction | Frame | Meaning |
-| --- | --- | --- |
-| phone → server | text `ready <device name>` | sent on connect |
-| server → phone | text `start` | start a recording |
-| phone → server | binary | 16 kHz mono 16-bit little-endian PCM, ~100 ms per frame, while recording |
-| server → phone | text `stop` | stop recording |
-| phone → server | text `stopped` | after the recording's last PCM frame |
-| phone → server | text `error <message>` | the mic couldn't start (busy, no permission) |
-
-The app sends WebSocket pings every 30 s. A recording ends if the connection drops.
+system's dark or light mode.
 
 ## Kindle
 
 `kindle/` is Ink, a lightweight web frontend for Claude Code on a Kindle's e-ink browser: your chats with their
 status, one chat paged like a book, sending a message or stopping Claude, artifacts as pages, and dictation
-through this app's Kindle dictation (the `/api/mic` WebSocket above). A small Python server; see
+through a phone's microphone (its `/api/mic` WebSocket; this app no longer connects to it). A small Python server; see
 [kindle/README.md](kindle/README.md).
 
 ## Works well with Otto

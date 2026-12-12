@@ -1,7 +1,6 @@
 package io.github.ccwrapper;
 
 import android.content.Context;
-import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -14,7 +13,6 @@ import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import androidx.appcompat.widget.SwitchCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -24,15 +22,12 @@ import java.util.ArrayList;
  * The apps overlay: the handle at the top of the page (MainActivity) fades it in over the whole screen; the handle
  * again, or Back, fades it out. Built in code, following the system's dark or light mode like claude.ai does.
  *
- * Its screens, one at a time (a new one fades in over the last; Back or the back arrow returns):
- * - Apps: Claude Code, Antigravity and your own sites (Sites: SITES in android/.env), the one on screen marked; a tap
- *   shows it. Each keeps its own page and sign-in while another is shown.
- * - Settings: Kindle dictation.
+ * It lists the apps: Claude Code, Antigravity and your own sites (Sites: SITES in android/.env), the one on screen
+ * marked; a tap shows it. Each keeps its own page and sign-in while another is shown. A screen pushed over the list
+ * fades in over it; Back or its back arrow returns.
  */
 final class SettingsTray extends FrameLayout {
     interface Host {
-        /** The dictation switch was flipped by the user; the host deals with permissions, then calls refresh(). */
-        void onDictationSwitch(boolean on);
         /** The overlay opened or closed (for the Back handler). */
         void onTrayShown(boolean shown);
         /** The reload button: reload the page. */
@@ -56,12 +51,6 @@ final class SettingsTray extends FrameLayout {
     private final boolean dark;
     private boolean open;
     private float shown; // 0 (gone) .. 1 (open), as the pull or the grab bar leaves it
-
-    // Settings: Kindle dictation (made when the settings screen opens).
-    private SwitchCompat dictation;
-    private TextView dictationStatus;
-    private boolean updating;
-    private final Runnable stateListener = () -> post(this::refresh);
 
     // The apps screen.
     private LinearLayout appsBody;
@@ -100,29 +89,6 @@ final class SettingsTray extends FrameLayout {
 
     boolean isShowing() {
         return getVisibility() == VISIBLE;
-    }
-
-    /** Shows the dictation switch as the setting stands. Safe to call any time on the UI thread. */
-    void refresh() {
-        if (dictation == null) return;
-        updating = true;
-        boolean on = MicService.switchedOn(getContext());
-        dictation.setChecked(on);
-        updating = false;
-        dictationStatus.setVisibility(on ? VISIBLE : GONE);
-        dictationStatus.setText(MicService.describe(MicService.state));
-    }
-
-    @Override
-    protected void onAttachedToWindow() {
-        super.onAttachedToWindow();
-        MicService.listen(stateListener);
-    }
-
-    @Override
-    protected void onDetachedFromWindow() {
-        MicService.unlisten(stateListener);
-        super.onDetachedFromWindow();
     }
 
     // ---- showing and hiding: the handle (MainActivity), Back ---------------------------------------------------
@@ -233,7 +199,6 @@ final class SettingsTray extends FrameLayout {
     private void pop(boolean animate) {
         if (stack.size() < 2) return;
         View top = stack.remove(stack.size() - 1), under = stack.get(stack.size() - 1);
-        if (top == settingsPage) { dictation = null; settingsPage = null; }
         under.setVisibility(VISIBLE);
         if (!animate) { top.animate().cancel(); pages.removeView(top); return; }
         top.animate().alpha(0f).setDuration(ANIM_MS).withEndAction(() -> pages.removeView(top)).start();
@@ -244,8 +209,7 @@ final class SettingsTray extends FrameLayout {
     private View appsPage(Context ctx) {
         appsBody = new LinearLayout(ctx);
         return page(ctx, "Apps", false, appsBody,
-            icon(ctx, R.drawable.ic_refresh, onSurface, "Reload the page", host::onReload),
-            icon(ctx, R.drawable.ic_settings, onSurface, "Settings", () -> push(settingsPage(ctx))));
+            icon(ctx, R.drawable.ic_refresh, onSurface, "Reload the page", host::onReload));
     }
 
     private void showApps() {
@@ -261,37 +225,6 @@ final class SettingsTray extends FrameLayout {
         LinearLayout row = row(ctx, on, name, on ? where + " · on screen" : where, on);
         row.setOnClickListener(v -> { close(); host.onOpenApp(name); });
         return row;
-    }
-
-    // Settings.
-
-    private View settingsPage;
-
-    private View settingsPage(Context ctx) {
-        LinearLayout body = new LinearLayout(ctx);
-        LinearLayout box = new LinearLayout(ctx);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20), dp(4), dp(20), 0);
-        dictation = new SwitchCompat(ctx);
-        dictation.setText("Kindle dictation (use this phone's mic)");
-        dictation.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        dictation.setTextColor(onSurface);
-        dictation.setMinHeight(dp(48));
-        int[][] states = { { android.R.attr.state_checked }, {} };
-        dictation.setThumbTintList(new ColorStateList(states, new int[] { accent, dark ? 0xFFC2C0B6 : 0xFFFFFFFF }));
-        dictation.setTrackTintList(new ColorStateList(states, new int[] { (accent & 0x00FFFFFF) | 0x80000000, dark ? 0xFF5A5954 : 0xFFC9C7BE }));
-        dictation.setOnCheckedChangeListener((b, on) -> { if (!updating) host.onDictationSwitch(on); });
-        box.addView(dictation);
-        box.addView(text(ctx, MicService.configured()
-            ? "Your hub's Kindle panel records through this phone, locked or not; the mic is only on while you dictate there."
-            : "Needs HUB_URL in android/.env at build time (see the README).", 13, muted));
-        dictationStatus = text(ctx, "", 13, accent);
-        box.addView(dictationStatus);
-        if (!MicService.configured()) dictation.setEnabled(false);
-        body.addView(box);
-        refresh();
-        settingsPage = page(ctx, "Settings", true, body);
-        return settingsPage;
     }
 
     // ---- pieces -------------------------------------------------------------------------------------------------

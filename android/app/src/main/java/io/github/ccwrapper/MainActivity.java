@@ -12,7 +12,6 @@ import android.view.ViewGroup;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
-import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -37,7 +36,6 @@ import org.json.JSONObject;
 public class MainActivity extends BridgeActivity implements SettingsTray.Host {
     private static final String TAG = "CCMobile";
     private static final String ORIGIN = "https://claude.ai";
-    private static final int MIC_PERMISSION = 7;
 
     private SettingsTray tray;
     private final OnBackPressedCallback closeTray = new OnBackPressedCallback(false) {
@@ -220,9 +218,6 @@ public class MainActivity extends BridgeActivity implements SettingsTray.Host {
     @Override
     public void onResume() {
         super.onResume();
-        // Kindle dictation, if switched on: its foreground service may only take the mic while the app is in front.
-        MicService.ensureRunning(this);
-        if (tray != null) tray.refresh();
         ViewCompat.requestApplyInsets(getBridge().getWebView()); // re-places the handle too
         // Debug build with INJECT_DEV_URL set (android/.env): pick up inject.js/inject.css edits from that server each time the app comes to the front.
         if (!BuildConfig.INJECT_DEV_URL.isEmpty()) new Thread(this::pullDevScript).start();
@@ -377,39 +372,5 @@ public class MainActivity extends BridgeActivity implements SettingsTray.Host {
     @Override
     public void onTrayShown(boolean shown) {
         closeTray.setEnabled(shown);
-    }
-
-    @Override
-    public void onDictationSwitch(boolean on) {
-        if (!on) {
-            MicService.turn(this, false);
-        } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            askForNotifications();
-            MicService.turn(this, true);
-        } else {
-            requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, MIC_PERMISSION);
-            return; // the switch stays on until the answer (onRequestPermissionsResult)
-        }
-        tray.refresh();
-    }
-
-    /** The service's notification (Android 13+); dictation works without it, the notification just stays hidden. */
-    private void askForNotifications() {
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 1);
-        }
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode != MIC_PERMISSION) return;
-        if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-            askForNotifications();
-            MicService.turn(this, true);
-        } else {
-            Toast.makeText(this, "Kindle dictation needs the microphone", Toast.LENGTH_SHORT).show();
-        }
-        if (tray != null) tray.refresh();
     }
 }

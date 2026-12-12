@@ -70,14 +70,11 @@ android {
         resValue "string", "firebase_sender_id", setting('FIREBASE_SENDER_ID')
         resValue "string", "firebase_app_id", setting('FIREBASE_APP_ID')
         resValue "string", "firebase_api_key", setting('FIREBASE_API_KEY')
-        // Your server (HUB_URL; PUSH_SERVER_URL is its old name, still read): the app registers its FCM token there,
-        // and Kindle dictation connects to its /api/mic WebSocket (empty = neither).
+        // Your server (HUB_URL; PUSH_SERVER_URL is its old name, still read): the app registers its FCM token there
+        // (empty = no registration).
         buildConfigField "String", "HUB_URL", javaString((setting('HUB_URL') ?: setting('PUSH_SERVER_URL')).replaceAll('/+$', ''))
         // Your own agents' web apps in the apps list, after Claude Code and Antigravity (SITES: "Name|https://host:port/",
         // comma-separated). The first one's links open in the app too (the manifest's siteHost).
-        // Kindle dictation's mic WebSockets, one per Ink the phone may record for (MIC_URLS: comma-separated ws(s)://
-        // URLs; empty = <HUB_URL>/api/mic).
-        buildConfigField "String", "MIC_URLS", javaString(setting('MIC_URLS') ?: '')
         buildConfigField "String", "SITES", javaString(setting('SITES'))
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -143,8 +140,6 @@ dependencies {
     // Session notifications through Firebase Cloud Messaging (started in CCMApplication when configured).
     implementation platform('com.google.firebase:firebase-bom:33.7.0')
     implementation 'com.google.firebase:firebase-messaging'
-    // The WebSocket to HUB_URL/api/mic for Kindle dictation (MicService).
-    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

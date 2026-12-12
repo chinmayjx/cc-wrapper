@@ -179,6 +179,9 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(ink._model("claude-sonnet-4-5-20250929"), "Sonnet 4.5")
         self.assertEqual(ink._context({"external_metadata": {"context_usage": {"used_tokens": 150500, "max_tokens": 200000}}}), "150k/200k")
         self.assertEqual(ink._context({}), "Reply...")
+        # started on a machine: the model its last turn ran on; no "0k" before the first turn has ended
+        self.assertEqual(ink._context({"session_context": {}, "external_metadata": {
+            "last_served_model": "claude-fable-5-2", "context_usage": {"used_tokens": 0, "max_tokens": 400000}}}), "Fable 5.2")
 
 
 class SessionsServerTest(unittest.TestCase):

@@ -404,8 +404,11 @@ def _context(s):
     ctx, meta = s.get("session_context") or {}, s.get("external_metadata") or {}
     usage = meta.get("context_usage") or {}
     used, most = usage.get("used_tokens"), usage.get("max_tokens")
-    parts = [_model(ctx["model"]) if ctx.get("model") else "", ctx.get("effort_level") or "",
-             f"{_tokens(used)}/{_tokens(most)}" if isinstance(used, int) and isinstance(most, int) and most > 0 else ""]
+    # A chat started on a machine (Remote Control) has no model in its record, only the one its last turn ran on;
+    # and its context reads 0 until its first turn has ended: left out then, not shown as "0k".
+    model = ctx.get("model") or meta.get("last_served_model")
+    parts = [_model(model) if model else "", ctx.get("effort_level") or "",
+             f"{_tokens(used)}/{_tokens(most)}" if isinstance(used, int) and isinstance(most, int) and most > 0 and used > 0 else ""]
     return " · ".join(p for p in parts if p) or "Reply..."
 
 

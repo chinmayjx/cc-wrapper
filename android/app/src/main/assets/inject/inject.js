@@ -175,42 +175,6 @@
     };
   }
 
-  // Background tasks: the phone layout lists them only behind ⋯ → Background tasks. While any run, show a
-  // "3 background tasks" pill in the composer dock, above the input; a tap opens that panel directly. The
-  // list comes from the session's own websocket, which sends `background_tasks_changed` with the running
-  // tasks on connect and whenever they change (see "Session messages").
-  if (!window.__ccmBgTasks) {
-    window.__ccmBgTasks = {}; // session id -> running tasks
-    const running = window.__ccmBgTasks;
-    window.__ccmSessionListeners.push((session, m) => {
-      if (m.subtype === 'background_tasks_changed') { running[session] = m.tasks || []; queue(); }
-    });
-
-    // ⋯ → Background tasks.
-    const openPanel = () => window.__ccmMenuItem(/Background tasks/);
-    let queued = false;
-    const queue = () => { if (!queued) { queued = true; requestAnimationFrame(render); } };
-    function render() {
-      queued = false;
-      const session = /\/code\/(session_[A-Za-z0-9]+)/.exec(location.pathname)?.[1];
-      const n = ((session && running[session]) || []).length;
-      const prompt = document.querySelector('.group\\/approval-dock > .epitaxy-prompt');
-      let pill = document.getElementById('ccm-bg-tasks');
-      if (!n || !prompt) return pill?.remove();
-      if (pill?.nextElementSibling !== prompt) {
-        pill?.remove();
-        pill = document.createElement('button');
-        pill.id = 'ccm-bg-tasks';
-        pill.type = 'button';
-        pill.addEventListener('click', openPanel);
-        prompt.before(pill);
-      }
-      const label = n === 1 ? '1 background task' : `${n} background tasks`;
-      if (pill.textContent !== label) pill.textContent = label;
-    }
-    new MutationObserver(queue).observe(document.documentElement, { childList: true, subtree: true });
-  }
-
   // Context used, in the composer's bottom strip next to the model (the phone layout shows it nowhere), so
   // it's clear when to /compact. Worked out from the session's messages: the latest top-level reply's
   // usage (input + cached + output tokens) over the model's context window, which comes from claude.ai's

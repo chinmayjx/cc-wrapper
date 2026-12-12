@@ -11,7 +11,7 @@ Claude account) and injects a small script and stylesheet before the page render
 - **A composer that behaves on a phone:** it stays above the keyboard (also on Android 15's edge-to-edge), the
   keyboard closes when you send, and opening a chat doesn't pop the keyboard over the reply you came to read.
 - **Status the phone layout hides:** a "context used" percentage next to the model picker (tap for the session
-  details) and a pill while background tasks are running (tap to open them).
+  details).
 - **App plumbing:** "Continue with Google" works in place (sign-in popups are real windows), links to other sites
   open in your browser or whichever app handles them, `ccm://session/<id>` links open that session in the app,
   the microphone works for dictation, and the offline page only appears when the network is really down.

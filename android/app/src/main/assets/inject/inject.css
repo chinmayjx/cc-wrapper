@@ -27,19 +27,7 @@ html[data-ccm-app] .group\/approval-dock::before {
   mask-image: linear-gradient(to bottom, transparent, #000);
 }
 
-/* Background tasks pill (see inject.js): a row in the composer dock above the input, so it sits on the dock's
-   background, flush with the input's left edge. Room for more pills later. */
-html[data-ccm-app] #ccm-bg-tasks {
-  align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; margin: 0;
-  padding: 5px 12px 5px 10px; border-radius: 999px; border: 1px solid rgb(128 128 128 / .25);
-  background: rgb(128 128 128 / .1); color: inherit; font: 500 13px/1.3 inherit;
-}
-html[data-ccm-app] #ccm-bg-tasks::before {
-  content: ''; width: 8px; height: 8px; border-radius: 50%; background: #D97757;
-  animation: ccm-pulse 1.4s ease-in-out infinite;
-}
-@keyframes ccm-pulse { 50% { opacity: .3; } }
-/* While inject.js clicks through ⋯ → Background tasks. */
+/* While inject.js clicks through ⋯ (window.__ccmMenuItem). */
 html[data-ccm-quiet-menu] [role="menu"] { opacity: 0 !important; }
 
 /* Header on phones (see inject.js): only ⋯ shows. claude.ai folds Session rail, Changes, Files... into ⋯ itself;

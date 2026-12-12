@@ -880,7 +880,7 @@ class InkHandler(BaseHTTPRequestHandler):
         # Only the panel's own pages can POST: they add X-Ink, which a cross-site form can't, and a
         # cross-site script would need CORS, which this server never allows.
         origin = self.headers.get("Origin")
-        if self.headers.get("X-Ink") != "1" or (origin and origin != config.ORIGIN and config.AUTH != "none"):
+        if self.headers.get("X-Ink") != "1" or (origin and origin not in config.ORIGINS and config.AUTH != "none"):
             return self.send_error(HTTPStatus.FORBIDDEN)
         path = urlparse(self.path).path
         try:

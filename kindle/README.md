@@ -31,7 +31,8 @@ It's Python with the standard library, plus PyJWT (Cloudflare Access tokens) and
 
 ## Setup
 
-1. Claude Code signed in on this machine (`~/.claude/.credentials.json` and `~/.claude.json`), running your chats
+1. Claude Code signed in on this machine (`~/.claude/.credentials.json`, or the login Keychain on a Mac, and
+   `~/.claude.json`), running your chats
    through Remote Control.
 2. `cp .env.example .env` and fill it in (below). Secrets never go in `.env`: the speech-to-text keys stay in their
    own files (`~/.secrets/...` by default) and Claude's credentials are read from `~/.claude`.

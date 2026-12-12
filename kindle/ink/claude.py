@@ -1,8 +1,9 @@
 """Claude Code chats: Anthropic's sessions API (what claude.ai and the phone app read), and an optional sessions
 server on this machine that starts Remote Control chats and brings stopped ones back.
 
-The API is called as the signed-in Claude Code CLI, with its OAuth token (CLAUDE_DIR/.credentials.json) and
-organization (~/.claude.json), read fresh for each call so a refreshed token is picked up.
+The API is called as the signed-in Claude Code CLI, with its OAuth token (CLAUDE_DIR/.credentials.json; on a Mac,
+where the CLI keeps it in the login Keychain, from there) and organization (~/.claude.json), read fresh for each
+call so a refreshed token is picked up.
 
 The sessions server (KINDLE_SESSIONS_URL, e.g. devbox-hub's) speaks:
     GET  /api/sessions/<id>           {"session", "cwd", "running", ...} of a chat of this machine's folders; 404: not one
@@ -12,6 +13,8 @@ The sessions server (KINDLE_SESSIONS_URL, e.g. devbox-hub's) speaks:
 """
 
 import json
+import subprocess
+import sys
 import urllib.error
 import urllib.request
 
@@ -24,9 +27,25 @@ class Refused(Exception):
     pass
 
 
+def _credentials():
+    """The CLI's sign-in: its credentials file, or on a Mac the Keychain item the CLI writes (read with the same
+    `security` tool the CLI uses, so the item's access list already lets it in)."""
+    file = config.CLAUDE_DIR / ".credentials.json"
+    if sys.platform == "darwin" and not file.exists():
+        try:
+            out = subprocess.run(["/usr/bin/security", "find-generic-password", "-s", "Claude Code-credentials", "-w"],
+                                 capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise RuntimeError(f"can't read Claude's sign-in from the Keychain: {e}")
+        if out.returncode != 0:
+            raise RuntimeError("Claude Code isn't signed in on this Mac (no Keychain item)")
+        return out.stdout
+    return file.read_text()
+
+
 def api(method, path, body=None, *, headers=None):
     """Anthropic's sessions API, as the signed-in CLI. RuntimeError when it's unreachable or refuses."""
-    token = json.loads((config.CLAUDE_DIR / ".credentials.json").read_text())["claudeAiOauth"]["accessToken"]
+    token = json.loads(_credentials())["claudeAiOauth"]["accessToken"]
     org = json.loads(config.CLAUDE_JSON.read_text())["oauthAccount"]["organizationUuid"]
     req = urllib.request.Request(API + path, method=method, data=None if body is None else json.dumps(body).encode(), headers={
         "Authorization": "Bearer " + token, "anthropic-version": "2023-06-01", "content-type": "application/json",

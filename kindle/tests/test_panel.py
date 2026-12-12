@@ -361,3 +361,20 @@ class ArtifactTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CredentialsTest(unittest.TestCase):
+    def test_mac_reads_the_keychain_when_there_is_no_file(self):
+        done = mock.MagicMock(returncode=0, stdout='{"claudeAiOauth": {"accessToken": "kc"}}')
+        with mock.patch.object(ink.claude.sys, "platform", "darwin"), \
+                mock.patch.object(Path, "exists", return_value=False), \
+                mock.patch.object(ink.claude.subprocess, "run", return_value=done) as run:
+            self.assertEqual(json.loads(ink.claude._credentials())["claudeAiOauth"]["accessToken"], "kc")
+        self.assertIn("Claude Code-credentials", run.call_args.args[0])
+
+    def test_mac_without_a_keychain_item_says_so(self):
+        with mock.patch.object(ink.claude.sys, "platform", "darwin"), \
+                mock.patch.object(Path, "exists", return_value=False), \
+                mock.patch.object(ink.claude.subprocess, "run", return_value=mock.MagicMock(returncode=44, stdout="")):
+            with self.assertRaisesRegex(RuntimeError, "isn't signed in"):
+                ink.claude._credentials()

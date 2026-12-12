@@ -48,7 +48,9 @@ def listen(key, default):
 # published to the internet (KINDLE_ORIGIN), the mic's stays on your private network.
 LISTEN = listen("KINDLE_LISTEN", "127.0.0.1:8790")
 MIC_LISTEN = listen("KINDLE_MIC_LISTEN", "127.0.0.1:8792")
-ORIGIN = get("KINDLE_ORIGIN").rstrip("/")  # https://kindle.example.com: POSTs from any other origin are refused
+# https://kindle.example.com: POSTs from any other origin are refused. Several, comma-separated, for a panel at more
+# than one address (e.g. an old name kept while moving to a new one).
+ORIGINS = [o.strip().rstrip("/") for o in get("KINDLE_ORIGIN").split(",") if o.strip()]
 
 # Who may in. "access": Cloudflare Access signs every request (Cf-Access-Jwt-Assertion); only ACCESS_EMAIL gets
 # in. "otto": the Otto hub checked the login (the panel exposed with `otto expose`) and passes the user in

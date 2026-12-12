@@ -6,6 +6,7 @@ machine when needed, never from the repo.
 """
 
 import os
+import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent  # kindle/
@@ -65,9 +66,13 @@ ACCESS_EMAIL = get("KINDLE_ACCESS_EMAIL")
 CLAUDE_DIR = path("CLAUDE_CONFIG_DIR", HOME / ".claude")
 CLAUDE_JSON = path("KINDLE_CLAUDE_JSON", HOME / ".claude.json")
 
-# Optional: a server that starts Claude Code Remote Control chats on this machine and brings stopped ones back
-# (devbox-hub's /api/sessions). Without it the panel reads, sends and stops, but "New chat" has no folders.
+# Optional: what starts Claude Code Remote Control chats on this machine and brings stopped ones back. Either a
+# sessions server (KINDLE_SESSIONS_URL, devbox-hub's /api/sessions), or KINDLE_SESSIONS=otto: the Otto CLI
+# (KINDLE_OTTO, else `otto` on the PATH or ~/.local/bin/otto). Without either the panel reads, sends and stops,
+# but "New chat" has no folders.
 SESSIONS_URL = get("KINDLE_SESSIONS_URL").rstrip("/")
+SESSIONS = get("KINDLE_SESSIONS")  # "otto", or empty for the sessions server (if KINDLE_SESSIONS_URL)
+OTTO = get("KINDLE_OTTO") or shutil.which("otto") or str(HOME / ".local" / "bin" / "otto")
 FOLDERS = [os.path.expanduser(f) for f in get("KINDLE_FOLDERS", "~/code").split(":") if f]
 PINNED_FILE = path("KINDLE_PINNED_FILE", HOME / ".config" / "kindle" / "pinned-chats")
 

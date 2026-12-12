@@ -437,12 +437,7 @@ def send(session, text):
     """The message into the chat, as the phone app sends it. A chat of this machine's folders that stopped
     (reboot, idle) is brought back first, so the message has a Claude to go to. It arrives labelled as from
     another Claude session: Anthropic's API marks messages sent with the box's login that way."""
-    try:
-        found = claude.lookup(session)
-        if found and not found["running"]:
-            claude.connect(session)
-    except (KeyError, claude.Refused, RuntimeError):
-        pass  # no sessions server, or it couldn't: the message still goes to claude.ai
+    claude.wake(session)  # nothing to start chats, or it couldn't: the message still goes to claude.ai
     claude.api("POST", f"/v1/sessions/{session}/events", {"events": [{
         "type": "user", "message": {"role": "user", "content": text}, "parent_tool_use_id": None,
         "session_id": session, "uuid": str(uuid.uuid4())}]},
@@ -757,15 +752,16 @@ def list_page():
 
 def _folders():
     """Folders a new chat can start in (none without a sessions server to start it)."""
-    if not config.SESSIONS_URL:
+    if not claude.can_start():
         return []
-    return [f for f in claude.folders() if "/.rc2/" not in f and Path(f).is_dir()]
+    # Hidden folders (Remote Control's own scratch folders, ~/.rc/…) aren't places to start a chat in
+    return [f for f in claude.folders() if "/." not in f and Path(f).is_dir()]
 
 
 def new_page():
     rows = ['<div class="chat"><div class="who">Start a chat in</div></div>']
-    if not config.SESSIONS_URL:
-        rows.append('<div class="chat"><div class="last">Starting chats needs a sessions server (KINDLE_SESSIONS_URL).</div></div>')
+    if not claude.can_start():
+        rows.append('<div class="chat"><div class="last">Starting chats needs a sessions server (KINDLE_SESSIONS_URL) or Otto (KINDLE_SESSIONS=otto).</div></div>')
     for f in _folders():
         short = f.replace(str(Path.home()), "~", 1)
         rows.append(f'<a class="chat" href="#" onclick="return start(this)" data-cwd="{html.escape(f)}">'

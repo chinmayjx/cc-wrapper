@@ -1,5 +1,6 @@
 """Claude Code chats: Anthropic's sessions API (what claude.ai and the phone app read), and an optional sessions
-server on this machine that starts Remote Control chats and brings stopped ones back.
+server on this machine, or the Otto CLI (KINDLE_SESSIONS=otto), that starts Remote Control chats and brings stopped
+ones back.
 
 The API is called as the signed-in Claude Code CLI, with its OAuth token (CLAUDE_DIR/.credentials.json; on a Mac,
 where the CLI keeps it in the login Keychain, from there) and organization (~/.claude.json), read fresh for each
@@ -10,6 +11,9 @@ The sessions server (KINDLE_SESSIONS_URL, e.g. devbox-hub's) speaks:
     GET  /api/sessions/folders        {"folders": [...]}: the folders it has run chats in
     POST /api/sessions                {"cwd"}: a new chat there -> {"session", ...}; 403 a folder it won't use
     POST /api/sessions/<id>/connect   bring a stopped chat back
+
+With Otto: `otto servers list` (its folders), `otto sessions start --empty` (a new chat), `otto sessions open`
+(bring one back; it says when the chat isn't this machine's).
 """
 
 import json
@@ -86,6 +90,43 @@ def _local(method, path, body=None, timeout=20):
         raise RuntimeError(f"the sessions server is unreachable: {e}")
 
 
+def _otto(*args, timeout=120):
+    """The Otto CLI's JSON answer. RuntimeError with what it said when it fails."""
+    try:
+        out = subprocess.run([config.OTTO, *args, "--json"], capture_output=True, text=True, timeout=timeout,
+                             stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise RuntimeError(f"otto: {e}")
+    if out.returncode != 0:
+        said = (out.stderr.strip() or out.stdout.strip() or f"exit {out.returncode}").splitlines()[-1]
+        raise RuntimeError(said.removeprefix("otto: "))
+    return json.loads(out.stdout or "null")
+
+
+def _mode():
+    """What starts chats: "otto", "server" (KINDLE_SESSIONS_URL) or "" (nothing)."""
+    return "otto" if config.SESSIONS == "otto" else "server" if config.SESSIONS_URL else ""
+
+
+def can_start():
+    """Whether this panel can start chats (and bring stopped ones back)."""
+    return bool(_mode())
+
+
+def wake(session):
+    """Bring a chat of this machine's that stopped back, so a message has a Claude to go to. Quietly nothing for a
+    chat of another machine's, a running one, or with nothing to start chats."""
+    try:
+        if _mode() == "otto":
+            _otto("sessions", "open", session)
+        elif _mode():
+            found = lookup(session)
+            if found and not found["running"]:
+                connect(session)
+    except (KeyError, Refused, RuntimeError):
+        pass
+
+
 def lookup(session):
     """The chat as the sessions server knows it ({"running", ...}), or None (not one of its chats, or no server)."""
     if not config.SESSIONS_URL:
@@ -103,6 +144,9 @@ def connect(session):
 
 def start(cwd):
     """A new chat in that folder: {"session", ...}. Seconds."""
+    if _mode() == "otto":
+        made = _otto("sessions", "start", "--cwd", cwd, "--empty")
+        return {"session": made["id"], "cwd": made.get("cwd", cwd), "url": made.get("url")}
     made = _local("POST", "/api/sessions", {"cwd": cwd}, timeout=120)
     if made is None:
         raise RuntimeError("the sessions server can't start chats")
@@ -112,7 +156,15 @@ def start(cwd):
 def folders():
     """Folders to offer for a new chat: KINDLE_FOLDERS, then those the sessions server has run chats in."""
     out = list(config.FOLDERS)
-    if config.SESSIONS_URL:
+    if _mode() == "otto":
+        try:
+            for server in _otto("servers", "list", timeout=20) or []:
+                for f in [server.get("cwd"), *(server.get("folders") or [])]:
+                    if f and f not in out:
+                        out.append(f)
+        except RuntimeError:
+            pass
+    elif config.SESSIONS_URL:
         try:
             out += [f for f in (_local("GET", "/api/sessions/folders") or {}).get("folders") or [] if f not in out]
         except (RuntimeError, Refused):

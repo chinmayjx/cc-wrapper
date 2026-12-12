@@ -378,3 +378,34 @@ class CredentialsTest(unittest.TestCase):
                 mock.patch.object(ink.claude.subprocess, "run", return_value=mock.MagicMock(returncode=44, stdout="")):
             with self.assertRaisesRegex(RuntimeError, "isn't signed in"):
                 ink.claude._credentials()
+
+
+class OttoSessionsTest(unittest.TestCase):
+    def run_otto(self, answers):
+        calls = []
+
+        def run(cmd, **kw):
+            calls.append(cmd[1:])
+            ok, out = answers[cmd[2]] if cmd[1] == "sessions" else answers[cmd[1]]
+            return mock.MagicMock(returncode=0 if ok else 1, stdout=out if ok else "", stderr="" if ok else out)
+        return calls, run
+
+    def test_new_chat_folders_and_start_go_through_otto(self):
+        with tempfile.TemporaryDirectory() as d:
+            calls, run = self.run_otto({
+                "servers": (True, json.dumps([{"cwd": d, "folders": [d]}])),
+                "start": (True, json.dumps({"id": "session_New", "cwd": d, "url": "https://claude.ai/code/session_New"}))})
+            with mock.patch.object(ink.config, "SESSIONS", "otto"), mock.patch.object(ink.config, "FOLDERS", []), \
+                    mock.patch.object(ink.claude.subprocess, "run", side_effect=run):
+                self.assertEqual(ink._folders(), [d])
+                self.assertEqual(ink.claude.start(d)["session"], "session_New")
+        self.assertEqual(calls[-1], ["sessions", "start", "--cwd", d, "--empty", "--json"])
+
+    def test_send_wakes_through_otto_and_still_sends_when_it_says_no(self):
+        calls, run = self.run_otto({"open": (False, "otto: chat session_Test isn't on a Remote Control server of this machine")})
+        with mock.patch.object(ink.config, "SESSIONS", "otto"), \
+                mock.patch.object(ink.claude.subprocess, "run", side_effect=run), \
+                mock.patch.object(ink.claude, "api") as api:
+            ink.send("session_Test", "hi")
+        self.assertEqual(calls, [["sessions", "open", "session_Test", "--json"]])
+        self.assertEqual(api.call_args.args[1], "/v1/sessions/session_Test/events")

@@ -1,18 +1,23 @@
 package io.github.ccwrapper;
 
 import android.annotation.SuppressLint;
-import android.app.Activity;
+import android.content.ClipData;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import androidx.activity.ComponentActivity;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -27,7 +32,8 @@ import java.util.Map;
  * and your own sites from SITES in android/.env ("Name|https://host:port/", comma-separated; your OpenCode, say).
  * The apps list (SettingsTray) shows one; so does a link to one, loading it only when it's a different page. Back hides
  * it, and claude.ai underneath keeps its state. Signing in happens in the view itself: Google's hosts, Cloudflare
- * Access's and the site's own stay in it; any other site goes to its own app.
+ * Access's and the site's own stay in it; any other site goes to its own app. A page's file input opens the system's
+ * file picker.
  */
 class Sites {
     static final class Site {
@@ -81,14 +87,32 @@ class Sites {
             || host.endsWith(".cloudflareaccess.com");
     }
 
-    private final Activity activity;
+    private final ComponentActivity activity;
+    private final ActivityResultLauncher<Intent> picker;
+    private ValueCallback<Uri[]> picking; // the page waiting for files; it must be answered, or its input stays dead
     private FrameLayout root;
     private final Map<String, WebView> views = new HashMap<>();
     private final Map<String, String> shown = new HashMap<>();
     private Site current;
 
-    Sites(Activity activity) {
+    Sites(ComponentActivity activity) {
         this.activity = activity;
+        picker = activity.registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+            ValueCallback<Uri[]> page = picking;
+            picking = null;
+            if (page != null) page.onReceiveValue(picked(result.getResultCode(), result.getData()));
+        });
+    }
+
+    /** The files chosen (several come as clip data), or null when the picker was dismissed. */
+    private static Uri[] picked(int resultCode, Intent data) {
+        ClipData clip = data == null ? null : data.getClipData();
+        if (resultCode != android.app.Activity.RESULT_OK || clip == null || clip.getItemCount() == 0) {
+            return WebChromeClient.FileChooserParams.parseResult(resultCode, data);
+        }
+        Uri[] uris = new Uri[clip.getItemCount()];
+        for (int i = 0; i < uris.length; i++) uris[i] = clip.getItemAt(i).getUri();
+        return uris;
     }
 
     boolean visible() {
@@ -178,6 +202,22 @@ class Sites {
                 try {
                     activity.startActivity(new Intent(Intent.ACTION_VIEW, uri));
                 } catch (Exception ignored) {}
+                return true;
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> page, FileChooserParams params) {
+                if (picking != null) picking.onReceiveValue(null);
+                picking = page;
+                Intent intent = params.createIntent();
+                if (params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                try {
+                    picker.launch(intent);
+                } catch (Exception e) { // no app to pick files with
+                    picking = null;
+                    return false;
+                }
                 return true;
             }
         });

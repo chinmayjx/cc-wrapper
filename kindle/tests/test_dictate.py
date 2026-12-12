@@ -6,6 +6,11 @@ import unittest
 from array import array
 from unittest import mock
 
+import os
+
+# Never the machine's own kindle/.env (ink/config.py): with its settings a test that starts a chat or sends audio
+# did it for real (KINDLE_SESSIONS=otto started real chats in /etc on 2026-12-12).
+os.environ["KINDLE_ENV_FILE"] = os.devnull
 from ink import dictate
 
 S = dictate.BYTES_PER_S

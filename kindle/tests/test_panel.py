@@ -8,6 +8,11 @@ from unittest import mock
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
 
+import os
+
+# Never the machine's own kindle/.env (ink/config.py): with its settings a test that starts a chat or sends audio
+# did it for real (KINDLE_SESSIONS=otto started real chats in /etc on 2026-12-12).
+os.environ["KINDLE_ENV_FILE"] = os.devnull
 from ink import panel as ink
 
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)

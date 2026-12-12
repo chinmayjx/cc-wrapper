@@ -75,6 +75,9 @@ android {
         buildConfigField "String", "HUB_URL", javaString((setting('HUB_URL') ?: setting('PUSH_SERVER_URL')).replaceAll('/+$', ''))
         // Your own agents' web apps in the apps list, after Claude Code and Antigravity (SITES: "Name|https://host:port/",
         // comma-separated). The first one's links open in the app too (the manifest's siteHost).
+        // Kindle dictation's mic WebSockets, one per Ink the phone may record for (MIC_URLS: comma-separated ws(s)://
+        // URLs; empty = <HUB_URL>/api/mic).
+        buildConfigField "String", "MIC_URLS", javaString(setting('MIC_URLS') ?: '')
         buildConfigField "String", "SITES", javaString(setting('SITES'))
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {

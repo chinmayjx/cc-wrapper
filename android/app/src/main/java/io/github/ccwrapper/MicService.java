@@ -22,6 +22,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.util.Log;
 import androidx.core.app.NotificationCompat;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
@@ -34,14 +35,16 @@ import okio.ByteString;
 
 /**
  * Kindle dictation: this phone is the microphone of your hub's Kindle panel. While the switch in the settings
- * tray is on, this foreground service (type microphone) keeps a WebSocket open to <HUB_URL>/api/mic:
+ * tray is on, this foreground service (type microphone) keeps a WebSocket open to each of the mic URLs
+ * (BuildConfig.MIC_URLS, comma-separated; empty = <HUB_URL>/api/mic), one per Ink the phone may dictate for:
  *
  *   phone -> hub   text "ready <device name>" on connect
  *   hub -> phone   text "start" / "stop"
  *   phone -> hub   binary 16 kHz mono 16-bit little-endian PCM (~100 ms a frame) while recording,
  *                  text "stopped" after the last frame, or "error <message>" if the mic can't start
  *
- * The mic is only open between "start" and "stop". Android lets a service record in the background (phone locked)
+ * The mic is only open between "start" and "stop", and records for one connection at a time: whichever sent "start"
+ * first; another's "start" meanwhile gets "error ...busy...". Android lets a service record in the background (phone locked)
  * only if it took the microphone type while the app was in front, so it is started from the tray switch or when
  * the app comes to the front with the switch on, never from the background.
  */
@@ -61,17 +64,24 @@ public class MicService extends Service {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private OkHttpClient http;
-    private WebSocket socket;
+    private final List<Link> links = new ArrayList<>(); // one per mic URL; touched on the main thread
     private boolean running;
-    private long backoffMs = 1000;
-    private final Runnable reconnect = this::connect;
     private ConnectivityManager.NetworkCallback netCallback;
     private AudioRecord rec; // guarded by this
+    private WebSocket owner; // the connection rec records for; guarded by this
 
     // ---- the switch -----------------------------------------------------------------------------------------
 
     static boolean configured() {
-        return !BuildConfig.HUB_URL.isEmpty();
+        return !urls().isEmpty();
+    }
+
+    /** The mic URLs: MIC_URLS, or else <HUB_URL>/api/mic (empty when neither is set). */
+    static List<String> urls() {
+        List<String> out = new ArrayList<>();
+        for (String u : BuildConfig.MIC_URLS.split(",")) if (!u.trim().isEmpty()) out.add(u.trim());
+        if (out.isEmpty() && !BuildConfig.HUB_URL.isEmpty()) out.add(BuildConfig.HUB_URL + "/api/mic");
+        return out;
     }
 
     static boolean switchedOn(Context c) {
@@ -144,7 +154,7 @@ public class MicService extends Service {
                 .build();
             netCallback = new ConnectivityManager.NetworkCallback() {
                 @Override public void onAvailable(Network n) {
-                    main.post(() -> { if (socket == null && running) { main.removeCallbacks(reconnect); backoffMs = 1000; connect(); } });
+                    main.post(() -> { for (Link l : links) if (l.socket == null && running) { main.removeCallbacks(l.reconnect); l.backoffMs = 1000; l.connect(); } });
                 }
             };
             try {
@@ -152,7 +162,8 @@ public class MicService extends Service {
             } catch (RuntimeException e) {
                 netCallback = null;
             }
-            connect();
+            for (String u : urls()) links.add(new Link(u));
+            for (Link l : links) l.connect();
         }
         return START_STICKY;
     }
@@ -164,10 +175,13 @@ public class MicService extends Service {
         if (netCallback != null) {
             try { getSystemService(ConnectivityManager.class).unregisterNetworkCallback(netCallback); } catch (RuntimeException ignored) {}
         }
-        stopRecording(null);
-        WebSocket s = socket;
-        socket = null;
-        if (s != null) s.close(1000, "dictation off");
+        synchronized (this) { release(); }
+        for (Link l : links) {
+            WebSocket s = l.socket;
+            l.socket = null;
+            if (s != null) s.close(1000, "dictation off");
+        }
+        links.clear();
         if (http != null) http.dispatcher().executorService().shutdown();
         setState("off");
         super.onDestroy();
@@ -176,22 +190,42 @@ public class MicService extends Service {
     @Override
     public IBinder onBind(Intent intent) { return null; }
 
-    /** On the main thread. */
-    private void connect() {
-        if (!running) return;
-        setState("connecting");
-        Request req = new Request.Builder().url(BuildConfig.HUB_URL + "/api/mic").build();
-        socket = http.newWebSocket(req, new Link());
-    }
-
+    /** One mic URL: its WebSocket, reconnecting with its own backoff, and its state ("connecting", "connected", ...). */
     private final class Link extends WebSocketListener {
+        final String url;
+        final String name; // the host's first label, for the tray: "lenovo"
+        WebSocket socket;
+        long backoffMs = 1000;
+        String state = "connecting";
+        final Runnable reconnect = this::connect;
+
+        Link(String url) {
+            this.url = url;
+            String host = url.replaceFirst("^[a-z]+://", "").replaceFirst("[:/].*$", "");
+            this.name = host.replaceFirst("\\..*$", "");
+        }
+
+        /** On the main thread. */
+        void connect() {
+            if (!running) return;
+            setState(this, "connecting");
+            Request req;
+            try {
+                req = new Request.Builder().url(url).build();
+            } catch (IllegalArgumentException e) {
+                setState(this, "bad URL " + url);
+                return;
+            }
+            socket = http.newWebSocket(req, this);
+        }
+
         @Override
         public void onOpen(WebSocket ws, Response response) {
             ws.send("ready " + Build.MANUFACTURER + " " + Build.MODEL);
             main.post(() -> {
                 if (socket != ws) return;
                 backoffMs = 1000;
-                setState("connected");
+                setState(this, "connected");
             });
         }
 
@@ -215,27 +249,31 @@ public class MicService extends Service {
         @Override
         public void onFailure(WebSocket ws, Throwable t, Response response) {
             dropped(ws, response != null ? "the hub answered " + response.code() : "can't reach the hub");
-            Log.d(TAG, "link: " + t);
+            Log.d(TAG, name + ": " + t);
         }
-    }
 
-    /** The connection went: stop any recording (it belonged to it) and try again after a backoff. */
-    private void dropped(WebSocket ws, String why) {
-        stopRecording(null);
-        main.post(() -> {
-            if (socket != ws) return;
-            socket = null;
-            if (!running) return;
-            setState(why);
-            main.postDelayed(reconnect, backoffMs);
-            backoffMs = Math.min(backoffMs * 2, 30_000);
-        });
+        /** The connection went: stop its recording, if it had the mic, and try again after a backoff. */
+        private void dropped(WebSocket ws, String why) {
+            synchronized (MicService.this) { if (owner == ws) release(); }
+            main.post(() -> {
+                if (socket != ws) return;
+                socket = null;
+                if (!running) return;
+                setState(this, why);
+                main.postDelayed(reconnect, backoffMs);
+                backoffMs = Math.min(backoffMs * 2, 30_000);
+            });
+        }
     }
 
     // ---- recording (as Device agent's Mic did) --------------------------------------------------------------
 
     private synchronized void startRecording(WebSocket ws) {
-        if (rec != null) return; // already recording: the hub's buffer was cleared, carry on
+        if (rec != null) {
+            // The same Ink again: its buffer was cleared, carry on. Another Ink: the mic is taken.
+            if (owner != ws) ws.send("error the phone's mic is busy recording for another Ink");
+            return;
+        }
         int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
         AudioRecord r;
         try {
@@ -261,8 +299,9 @@ public class MicService extends Service {
             return;
         }
         rec = r;
+        owner = ws;
         new Thread(() -> pump(r, ws), "mic").start();
-        main.post(() -> setState("recording"));
+        main.post(() -> { Link l = linkOf(ws); if (l != null) setState(l, "recording"); });
         Log.i(TAG, "mic on");
     }
 
@@ -286,8 +325,8 @@ public class MicService extends Service {
 
     /** Stops recording; ws (the connection asking) gets "stopped" from the pump once its last frame is sent. */
     private synchronized void stopRecording(WebSocket ws) {
-        if (rec == null) {
-            if (ws != null) ws.send("stopped");
+        if (rec == null || owner != ws) { // nothing recording for this one
+            ws.send("stopped");
             return;
         }
         release();
@@ -295,14 +334,43 @@ public class MicService extends Service {
 
     private synchronized void release() {
         AudioRecord r = rec;
+        WebSocket ws = owner;
         rec = null;
+        owner = null;
         if (r == null) return;
         try { r.stop(); } catch (RuntimeException ignored) {} // ends the pump's read; the pump releases it
         Log.i(TAG, "mic off");
-        main.post(() -> { if (running && socket != null) setState("connected"); });
+        main.post(() -> { Link l = linkOf(ws); if (running && l != null && l.socket == ws) setState(l, "connected"); });
+    }
+
+    /** On the main thread. */
+    private Link linkOf(WebSocket ws) {
+        for (Link l : links) if (l.socket == ws) return l;
+        return null;
     }
 
     // ---- state and notification -----------------------------------------------------------------------------
+
+    /** A link's state changed: work out the service's (the one line in the tray and the notification). */
+    private void setState(Link link, String s) {
+        link.state = s;
+        if (links.size() <= 1) { setState(s); return; }
+        String recording = null;
+        List<String> ready = new ArrayList<>(), connecting = new ArrayList<>(), down = new ArrayList<>();
+        for (Link l : links) {
+            if ("recording".equals(l.state)) recording = l.name;
+            else if ("connected".equals(l.state)) ready.add(l.name);
+            else if ("connecting".equals(l.state)) connecting.add(l.name);
+            else down.add(l.name + " (" + l.state + ")");
+        }
+        StringBuilder b = new StringBuilder("=");
+        if (recording != null) b.append("Recording for ").append(recording);
+        else if (!ready.isEmpty()) b.append("Ready for ").append(String.join(", ", ready));
+        else b.append("Not connected");
+        if (!connecting.isEmpty()) b.append(" · connecting to ").append(String.join(", ", connecting));
+        if (!down.isEmpty()) b.append(" · retrying ").append(String.join(", ", down));
+        setState(b.toString());
+    }
 
     private void setState(String s) {
         state = s;
@@ -337,6 +405,7 @@ public class MicService extends Service {
 
     /** One line for the notification and the tray. */
     static String describe(String s) {
+        if (s.startsWith("=")) return s.substring(1); // already a line (several mic URLs)
         switch (s) {
             case "off": return "Off";
             case "connecting": return "Connecting to the hub…";

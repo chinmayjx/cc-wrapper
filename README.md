@@ -107,7 +107,10 @@ notification, which also has a Turn off button). The switch is remembered: the s
 the app comes to the front. Needs `HUB_URL`.
 
 While it's on, a foreground service (type microphone) keeps a WebSocket open to `<HUB_URL as ws(s)>/api/mic`,
-reconnecting with backoff when it drops. The mic itself is only open between the server's `start` and `stop`:
+reconnecting with backoff when it drops. To dictate for more than one server (an Ink on each of several machines),
+list their mic URLs in `MIC_URLS` instead (comma-separated); the phone keeps one WebSocket open to each and records
+for whichever sends `start` first, answering another's `start` meanwhile with an `error`. The mic itself is only open
+between the server's `start` and `stop`:
 
 | Direction | Frame | Meaning |
 | --- | --- | --- |

@@ -145,7 +145,7 @@ def connect(session):
 def start(cwd):
     """A new chat in that folder: {"session", ...}. Seconds."""
     if _mode() == "otto":
-        made = _otto("sessions", "start", "--cwd", cwd, "--empty")
+        made = _otto("sessions", "start", "--cwd", cwd, "--empty", "--trust")  # the user picked the folder: that is the trust
         return {"session": made["id"], "cwd": made.get("cwd", cwd), "url": made.get("url")}
     made = _local("POST", "/api/sessions", {"cwd": cwd}, timeout=120)
     if made is None:

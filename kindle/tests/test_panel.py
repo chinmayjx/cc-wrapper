@@ -399,7 +399,7 @@ class OttoSessionsTest(unittest.TestCase):
                     mock.patch.object(ink.claude.subprocess, "run", side_effect=run):
                 self.assertEqual(ink._folders(), [d])
                 self.assertEqual(ink.claude.start(d)["session"], "session_New")
-        self.assertEqual(calls[-1], ["sessions", "start", "--cwd", d, "--empty", "--json"])
+        self.assertEqual(calls[-1], ["sessions", "start", "--cwd", d, "--empty", "--trust", "--json"])
 
     def test_send_wakes_through_otto_and_still_sends_when_it_says_no(self):
         calls, run = self.run_otto({"open": (False, "otto: chat session_Test isn't on a Remote Control server of this machine")})

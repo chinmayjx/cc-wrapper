@@ -127,6 +127,12 @@ public class MainActivity extends BridgeActivity implements SettingsTray.Host {
 
     private void openSessionLink(Intent intent) {
         Uri data = intent == null ? null : intent.getData();
+        // Debug build, a link with ?ccmtest=offline: the page is told it's offline, as a stuck web view would have it,
+        // to see WebNet.recover() bring it back.
+        if (BuildConfig.DEBUG && data != null && data.isHierarchical() && "offline".equals(data.getQueryParameter("ccmtest"))) {
+            Log.i(TAG, "ccmtest=offline: telling the page it's offline");
+            getBridge().getWebView().setNetworkAvailable(false);
+        }
         if (Sites.handles(data)) {
             openSite(data.toString());
             return;

@@ -185,6 +185,7 @@ class Sites {
     @SuppressLint("SetJavaScriptEnabled")
     private WebView make(Site site) {
         WebView web = new WebView(activity);
+        WebNet.track(web);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);

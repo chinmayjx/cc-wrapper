@@ -59,6 +59,7 @@ class PopupWindows extends BridgeWebChromeClient {
     @Override
     public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
         WebView popup = new WebView(view.getContext());
+        WebNet.track(popup);
         WebSettings s = popup.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);

@@ -74,6 +74,8 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- WebNet: the web views are told whether there's a network -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Dictation (the composer's mic button) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />

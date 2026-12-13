@@ -69,6 +69,7 @@ public class MainActivity extends BridgeActivity implements SettingsTray.Host {
         android.webkit.WebSettings settings = getBridge().getWebView().getSettings();
         settings.setUserAgentString(settings.getUserAgentString().replace("; wv)", ")").replaceFirst(" Version/[\\d.]+", ""));
         keepAboveKeyboard(getBridge().getWebView());
+        WebNet.track(getBridge().getWebView());
         getBridge().setWebViewClient(new OfflineOnlyWhenOffline(getBridge()));
         // "Continue with Google" runs in a popup that reports back to claude.ai through window.opener.
         getBridge().getWebView().setWebChromeClient(new PopupWindows(getBridge()));
@@ -219,6 +220,7 @@ public class MainActivity extends BridgeActivity implements SettingsTray.Host {
     public void onResume() {
         super.onResume();
         ViewCompat.requestApplyInsets(getBridge().getWebView()); // re-places the handle too
+        WebNet.recover(getBridge().getWebView()); // a page stuck at "You're offline" with the network fine
         // Debug build with INJECT_DEV_URL set (android/.env): pick up inject.js/inject.css edits from that server each time the app comes to the front.
         if (!BuildConfig.INJECT_DEV_URL.isEmpty()) new Thread(this::pullDevScript).start();
     }

@@ -5,7 +5,7 @@
 //
 //   [providers.t3code]
 //   label = "T3 Code"
-//   command = "/usr/bin/node /path/to/t3code/otto-provider.mjs --default-provider claude-aira --model claude-sonnet-4-6"
+//   command = "/usr/bin/node /path/to/t3code/otto-provider.mjs --default-provider claude-aira --model claude-opus-5-5 --option effort=medium"
 //
 //   list [--since MS]                     {sessions: [{id, title, cwd, lastActive, state, url, wake}]}, newest first
 //   messages <id> [--limit N] [--before C | --after C] [--full]
@@ -26,6 +26,7 @@
 //   --default-provider ID    Provider instance ID used when starting a new thread (lists all T3 Code threads)
 //   --provider ID            Restrict `list` to this T3 provider instance ID and use it on `start`
 //   --model SLUG             Model slug passed alongside `--provider`/`--default-provider` on `start`
+//   --option ID=VALUE        Model option on `start`, with --model (Claude: effort=medium); may repeat
 //   --link-scheme SCHEME     Custom URL scheme for deep links (default: t3code)
 //   --web-url URL            Use an HTTPS base URL instead of a custom scheme (e.g. https://app.t3.codes)
 import { spawnSync } from 'node:child_process';
@@ -60,6 +61,9 @@ const SERVER_URL = `http://127.0.0.1:${PORT}`;
 const PROVIDER = opt('provider');
 const DEFAULT_PROVIDER = opt('default-provider');
 const MODEL = opt('model');
+// Model options for `start`, as T3 Code takes them (id=value, e.g. effort=medium); the flag may repeat.
+const OPTIONS = [];
+for (let o; (o = opt('option')) !== null;) OPTIONS.push(o);
 const LINK_SCHEME = opt('link-scheme', 't3code');
 const WEB_URL = opt('web-url')?.replace(/\/+$/, '') || null;
 const T3 = opt('t3') || find('t3');
@@ -399,7 +403,10 @@ const commands = {
     const startProvider = PROVIDER || DEFAULT_PROVIDER;
     if (startProvider) {
       argv.push('--provider', startProvider);
-      if (MODEL) argv.push('--model', MODEL);
+      if (MODEL) {
+        argv.push('--model', MODEL);
+        for (const o of OPTIONS) argv.push('--option', o);
+      }
     }
     const r = t3(argv, { input: text, timeout: 60_000 });
     const json = parseJsonLine(r.out);

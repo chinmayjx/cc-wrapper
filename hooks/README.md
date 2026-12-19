@@ -13,6 +13,7 @@ hooks/install.sh        # on each machine that runs the agents; needs otto on th
 | Agent | Hooked on | Notifies when |
 | --- | --- | --- |
 | Claude Code | `Stop`, `Notification` in `~/.claude/settings.json` | a chat on claude.ai (Remote Control) finishes or asks for a permission or an answer |
+| T3 Code (Claude) | the same two hooks in the Claude home T3 Code uses: `hooks/install.sh --t3code ~/.claude-aira` | a T3 Code thread finishes; a tap opens it in T3 Code's app |
 | Antigravity | `Stop`, and `PreToolUse` on `ask_question\|notify_user`, in `~/.gemini/config/hooks.json` | a chat finishes, stops on an error or asks a question. It has no hook for approval prompts |
 | OpenCode 2 | the plugin `opencode-notify.js`, linked into `~/.config/opencode/plugins/` | a session finishes, fails or asks for a permission. Loaded when OpenCode's service starts: `opencode service restart` |
 

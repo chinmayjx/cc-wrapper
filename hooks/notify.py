@@ -2,11 +2,12 @@
 """A phone notification when an agent's chat finishes or needs you, sent with `otto send notify`.
 
     notify.py claude        a Claude Code hook (Stop, Notification): the hook's JSON on stdin
+    notify.py t3code        the same hook in the Claude home T3 Code runs its chats with (say ~/.claude-aira)
     notify.py antigravity   an Antigravity hook (Stop, PreToolUse on ask_question|notify_user): its JSON on stdin
     notify.py opencode      from the OpenCode plugin (opencode-notify.js): {"event", "id", "text"} on stdin
 
 The notification is titled with the chat's name, and a tap opens the chat's link, which this app takes: claude.ai/code,
-antigravity.google.com/r and your OpenChamber. Only chats Otto lists with a link notify (the ones you can open on the
+antigravity.google.com/r, your OpenChamber and T3 Code's own app. Only chats Otto lists with a link notify (the ones you can open on the
 phone): a Claude Code session that isn't a chat on claude.ai stays quiet, and so do subagents. The work happens in a
 child process, so the agent never waits on it; what was sent, and any failure, goes to
 ~/.local/state/cc-wrapper/notify.log.
@@ -15,6 +16,7 @@ child process, so the agent never waits on it; what was sent, and any failure, g
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import time
@@ -64,7 +66,8 @@ def last_line(path, pick):
     return found
 
 
-def claude(p):
+def claude_event(p):
+    """(mark, text) for a Claude Code hook's event, or None when it isn't one to tell the user about."""
     event = p.get("hook_event_name")
     if event == "Stop" and not p.get("stop_hook_active"):
         def said(e):
@@ -76,11 +79,38 @@ def claude(p):
         mark, text = ASKS, p.get("message") or "Claude needs your input."
     else:
         return None
+    return mark, text
+
+
+def claude(p):
+    told = claude_event(p)
+    if not told:
+        return None
+    mark, text = told
     out = p.get("_session") or []
     if not out or not out[0].startswith("session_"):  # not a chat on claude.ai: nothing to open
         return None
     title = (listed(out[0]) or {}).get("title") or (out[1] if len(out) > 1 else "") or "Claude Code"
     return mark, title, text, f"https://claude.ai/code/{out[0]}", out[0]
+
+
+def t3code(p):
+    """A Claude Code session that T3 Code runs: its thread, found by the session's id in T3 Code's own records."""
+    told = claude_event(p)
+    sid = p.get("session_id") or ""
+    if not told or not re.fullmatch(r"[\w-]{8,64}", sid):
+        return None
+    home = os.environ.get("T3CODE_HOME") or os.path.expanduser("~/.t3")
+    db = sqlite3.connect(f"file:{os.path.join(home, 'userdata', 'statev2.sqlite')}?mode=ro", uri=True, timeout=5)
+    try:
+        row = db.execute("select thread_id from orchestration_v2_projection_provider_threads where payload_json like ? "
+                         "order by updated_at desc limit 1", (f'%"nativeId":"{sid}"%',)).fetchone()
+    finally:
+        db.close()
+    s = listed(row[0]) if row else None  # no thread: a session of that Claude home that T3 Code didn't start
+    if not s or not s.get("url"):
+        return None
+    return told[0], s.get("title") or "T3 Code", told[1], s["url"], row[0]
 
 
 def antigravity(p):
@@ -120,7 +150,7 @@ def opencode(p):
 
 def main():
     agent = sys.argv[1] if len(sys.argv) > 1 else ""
-    build = {"claude": claude, "antigravity": antigravity, "opencode": opencode}.get(agent)
+    build = {"claude": claude, "t3code": t3code, "antigravity": antigravity, "opencode": opencode}.get(agent)
     raw = sys.stdin.read()
     if agent == "antigravity":
         print("{}")  # its hooks answer in JSON; this one changes nothing
